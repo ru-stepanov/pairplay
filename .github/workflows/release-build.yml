@@ -1,0 +1,79 @@
+name: Release build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: build/release-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Freeze patched upstream source
+        working-directory: .
+        run: ./scripts/Prepare-Release.ps1
+      - uses: ./upstream/mirror-me/.github/actions/setup-build
+      - name: Build full receiver, sender and existing GUI
+        run: ./scripts/build-app.ps1 -ToolchainDirectory $env:MM_TOOLCHAIN
+      - name: Check sender and GUI
+        run: |
+          $env:PATH = "$env:MM_TOOLCHAIN;$env:PATH"
+          $env:CGO_ENABLED = '1'
+          node --test sender/tests/worker.test.mjs
+          if ($LASTEXITCODE) { throw 'Sender tests failed.' }
+          dotnet test build/native-sender/vendor/tests/WinPlay.Capture.Tests -c Release
+          if ($LASTEXITCODE) { throw 'Capture tests failed.' }
+          go test . -count=1
+          if ($LASTEXITCODE) { throw 'App tests failed.' }
+          npm --prefix frontend test
+          if ($LASTEXITCODE) { throw 'Frontend tests failed.' }
+          ./scripts/test-app-lifecycle.ps1 -Executable build/bin/MirrorMe.exe -TestDirectory "$env:RUNNER_TEMP/pairplay-lifecycle" -Cycles 2
+      - name: Collect and verify complete corresponding source and notices
+        run: |
+          ./scripts/package-source-release.ps1 -ApplicationVersion 0.2.9 -ToolchainDirectory $env:MM_TOOLCHAIN -OutputPath "$env:GITHUB_WORKSPACE/build/release/Pairplay-0.1.0-alpha.1-corresponding-source.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pairplay-application-inputs
+          path: |
+            build/release-app/build/bin/*
+            build/release-app/build/licenses/0.2.9/**
+            build/release/*.zip
+          if-no-files-found: error
+      - name: Build one EXE installer and retain driver source
+        working-directory: .
+        run: |
+          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $compiler)) {
+            $setup = "$env:RUNNER_TEMP/innosetup.exe"
+            Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
+            $signature = Get-AuthenticodeSignature $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Pyrsys B.V.') { throw 'Inno Setup publisher verification failed.' }
+            $install = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
+            if ($install.ExitCode) { throw 'Inno Setup tool installation failed.' }
+          }
+          ./scripts/Build-Installer.ps1 -AppDirectory "$env:GITHUB_WORKSPACE/build/release-app/build/bin" -AppExecutable MirrorMe.exe -Version 0.1.0 -LicenseDirectory "$env:GITHUB_WORKSPACE/build/release-app/build/licenses/0.2.9" -OutputDirectory "$env:GITHUB_WORKSPACE/build/release"
+      - name: Collect Pairplay recipes and source identity
+        working-directory: .
+        run: |
+          git archive --format=zip --output=build/release/Pairplay-0.1.0-alpha.1-project-source.zip HEAD
+          if ($LASTEXITCODE) { throw 'Project source archive failed.' }
+          $appCommit = git -C build/release-app rev-parse HEAD
+          @{ pairplayCommit = '${{ github.sha }}'; applicationCommit = $appCommit; upstreamCommit = (Get-Content upstream-lock.json -Raw | ConvertFrom-Json).mirrorMe.commit; hardwareVerified = $false } | ConvertTo-Json | Set-Content build/release/build-record.json
+          Copy-Item build/release-app/build/bin/*.build.json build/release -ErrorAction Stop
+          Copy-Item build/release-app/build/bin/sender/sender.build.json build/release/sender.build.json
+          Get-ChildItem build/release -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Set-Content build/release/SHA256SUMS.txt
+      - name: Scan release inputs for credentials
+        working-directory: .
+        run: python build/release-app/scripts/ci/scan-artifacts.py build/release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pairplay-release
+          path: build/release/*
+          if-no-files-found: error
