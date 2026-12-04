@@ -1,6 +1,8 @@
 name: Release build
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/offline-installer]
 permissions:
   contents: read
 jobs:
@@ -19,7 +21,21 @@ jobs:
       - name: Freeze patched upstream source
         working-directory: .
         run: ./scripts/Prepare-Release.ps1
-      - uses: ./upstream/mirror-me/.github/actions/setup-build
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.426'
+      - name: Check dependency ages before installing npm packages
+        run: node ./scripts/ci/check-dependency-age.mjs
+      - name: Install the pinned compiler, Wails and frontend packages
+        run: ./scripts/ci/setup-toolchain.ps1
       - name: Build full receiver, sender and existing GUI
         run: ./scripts/build-app.ps1 -ToolchainDirectory $env:MM_TOOLCHAIN
       - name: Check sender and GUI
