@@ -18,7 +18,8 @@ This is the initial sender prototype milestone; the full bidirectional product i
 - Sol's missing-display invocation: rejected with exit 1 before network connection.
 - Upstream process suite: 3 PASS, 2 FAIL. EOF, invalid protocol and unsupported command passed. Discovery and discovery cancellation failed because no network interface accepted the mDNS multicast join. This is an unresolved local network/environment blocker, not a passing compatibility test.
 - WinPlay.Capture.Tests: 4 PASS, 0 FAIL, 0 SKIP. These use in-memory regression inputs, not desktop video.
-- CI workflow added for Windows sender build and the same checks. See Actions for actual run results; a workflow definition alone is not a successful CI run.
+- GitHub Actions on Windows: SUCCESS for implementation commit 837b0e4 and test commit 4f62c1b. Latest run https://github.com/ru-stepanov/pairplay/actions/runs/47341712799 completed successfully; 4 Pairplay display-process tests, 5 upstream worker tests (including multicast discovery/cancellation), and 4 capture regressions passed. The local multicast failure remains unresolved despite the independent CI pass.
+- CI emitted a deprecation warning for setup-dotnet@v4/setup-node@v4 using Node 20 actions forced to Node 24 by GitHub; the jobs still passed. Update action versions before that compatibility support is removed.
 
 ## Hardware and remaining work
 
