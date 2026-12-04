@@ -13,6 +13,7 @@ This is the initial sender prototype milestone; the full bidirectional product i
 ## Tests
 
 - Display resolution self-check: PASS (requested secondary selected; absent secondary rejected without fallback).
+- Pairplay process display regressions: 4 PASS (self-check, incomplete option, conflicting IDs, missing display rejected before network/capture).
 - Actual DXGI enumeration: PASS, one supported active physical 1920×1080 display. No virtual/second display was present.
 - Sol's missing-display invocation: rejected with exit 1 before network connection.
 - Upstream process suite: 3 PASS, 2 FAIL. EOF, invalid protocol and unsupported command passed. Discovery and discovery cancellation failed because no network interface accepted the mDNS multicast join. This is an unresolved local network/environment blocker, not a passing compatibility test.
