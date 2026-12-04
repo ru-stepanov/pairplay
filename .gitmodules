@@ -1,0 +1,3 @@
+[submodule "upstream/mirror-me"]
+	path = upstream/mirror-me
+	url = https://github.com/burkeholland/mirror-me.git
