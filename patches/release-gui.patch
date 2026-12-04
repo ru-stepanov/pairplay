@@ -1,0 +1,438 @@
+diff --git a/app_cast.go b/app_cast.go
+index 3e1ff58..a9230b8 100644
+--- a/app_cast.go
++++ b/app_cast.go
+@@ -20,11 +20,11 @@ func (a *App) DiscoverCastTargets() error {
+ 	return a.sender.Discover()
+ }
+ 
+-func (a *App) StartDesktopCast(targetID string, revision uint64) error {
++func (a *App) StartDesktopCast(targetID string, revision uint64, displayID string) error {
+ 	if a.sender == nil {
+ 		return errors.New("desktop casting is not initialized")
+ 	}
+-	return a.sender.Start(targetID, revision)
++	return a.sender.Start(targetID, revision, displayID)
+ }
+ 
+ func (a *App) SubmitCastPIN(pin string, revision uint64) error {
+diff --git a/frontend/src/events.js b/frontend/src/events.js
+index 0bdea98..68c35c9 100644
+--- a/frontend/src/events.js
++++ b/frontend/src/events.js
+@@ -63,6 +63,11 @@ export function bindEvents(app, render) {
+   app.addEventListener('change', event => {
+     const field = event.target;
+     const key = field.dataset.field;
++    if (key === 'castDisplay') {
++      state.castDisplay = field.value;
++      render();
++      return;
++    }
+     if (!key) return;
+     if (key === 'deviceName') {
+       saveDraft(render);
+diff --git a/frontend/src/render.js b/frontend/src/render.js
+index 794ea19..8081f8f 100644
+--- a/frontend/src/render.js
++++ b/frontend/src/render.js
+@@ -223,6 +223,8 @@ function renderCast() {
+   const blocked = scanning || Boolean(state.castAction);
+   const targets = cast.targets.filter(target => target.canMirror);
+   const selected = targets.find(target => target.id === state.castSelected);
++  const displays = (cast.displays || []).filter(display => display.supported && display.id);
++  const displayOptions = displays.map(display => [display.id, `${display.name} · ${display.deviceName}${display.primary ? ' (primary)' : ''}`]);
+   const error = state.castError || cast.lastError;
+   const errorBlock = error ? `<div class="notice notice-error" role="alert">${icon('alert')}<p>${escHtml(error)}</p></div>` : '';
+   if (!cast.available) return `<div class="page cast-page"><h1 id="page-title" tabindex="-1" class="sr-only">Cast this PC</h1>
+@@ -234,7 +236,7 @@ function renderCast() {
+       <span class="status-pill" data-receiver-tone="${cast.status === 'streaming' ? 'success' : 'info'}"><span class="status-dot" aria-hidden="true"></span>
+         ${{ connecting: 'Connecting', pairing: 'Code needed', streaming: 'Casting', stopping: 'Stopping' }[cast.status]}</span>
+       <h1 id="page-title" tabindex="-1" class="cast-target-name">${name}</h1>
+-      <p class="hint">${cast.status === 'streaming' ? 'Showing your whole screen' : pairing ? 'Enter the code shown on your TV.' : cast.status === 'stopping' ? 'Stopping.' : 'Connecting. Allow it on your TV if asked.'}</p>
++      <p class="hint">${cast.status === 'streaming' ? 'Showing the selected display' : pairing ? 'Enter the code shown on your receiver.' : cast.status === 'stopping' ? 'Stopping.' : 'Connecting. Allow it on your receiver if asked.'}</p>
+       ${pairing ? `<form id="cast-pair-form" class="pair-form"><label for="cast-pin" class="sr-only">Code shown on your TV</label>
+         <input class="input" id="cast-pin" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="0000"
+           autocomplete="off" spellcheck="false" value="${escAttr(state.castPin)}" required ${state.castAction ? 'disabled' : ''}>
+@@ -251,11 +253,12 @@ function renderCast() {
+     : `<p class="hint" role="status">No TVs found. Turn on your Apple TV and make sure it's on the same Wi-Fi.</p>`;
+   return `<div class="page cast-page">${errorBlock}
+     <h1 id="page-title" tabindex="-1" class="sr-only">Cast this PC</h1>
+-    <p class="lead">Pick a TV. Everyone can see your whole screen.</p>
++    <p class="lead">Pick an AirPlay receiver and the Windows display to share.</p>
+     ${list}
++    ${selectRow('castDisplay', 'Display to share', [['', 'Choose a display'], ...displayOptions], state.castDisplay)}
+     <div class="cast-tools">${button('cast-discover', scanning ? 'Searching' : 'Search again', { quiet: true, small: true, icon: scanning ? 'loader' : 'refresh', spin: scanning, disabled: blocked })}
+       ${selected && error ? button('cast-forget', 'Forget pairing', { quiet: true, small: true, disabled: blocked }) : ''}</div>
+-    <div class="page-end">${button('cast-start', 'Start casting', { primary: true, wide: true, disabled: !selected || blocked })}</div>
++    <div class="page-end">${button('cast-start', 'Start casting', { primary: true, wide: true, disabled: !selected || !displays.some(d => d.id === state.castDisplay) || blocked })}</div>
+   </div>`;
+ }
+ 
+diff --git a/frontend/src/state.js b/frontend/src/state.js
+index 2373ae8..c29d771 100644
+--- a/frontend/src/state.js
++++ b/frontend/src/state.js
+@@ -33,6 +33,7 @@ export const state = {
+   busyAction: '',
+   cast: { revision: 0, status: 'stopped', available: false, targets: [] },
+   castSelected: '',
++  castDisplay: '',
+   castPin: '',
+   castError: '',
+   castAction: '',
+@@ -134,6 +135,8 @@ function acceptCastSnapshot(snapshot) {
+   if (snapshot.status !== 'pairing') state.castPin = '';
+   if (snapshot.status === 'discovering') state.castError = '';
+   state.cast = snapshot;
++  if (snapshot.status !== 'discovering' && !snapshot.displays?.some(display => display.id === state.castDisplay && display.supported))
++    state.castDisplay = '';
+   if (snapshot.status !== 'discovering'
+     && !snapshot.targets.some(target => target.id === state.castSelected && target.canMirror)) state.castSelected = '';
+ }
+@@ -172,7 +175,7 @@ async function castCommand(action, command, render) {
+ 
+ export const discoverCastTargets = render => castCommand('discover', DiscoverCastTargets, render);
+ export const stopDesktopCast = render => castCommand('stop', StopDesktopCast, render);
+-export const startDesktopCast = render => castCommand('start', () => StartDesktopCast(state.castSelected, state.cast.revision), render);
++export const startDesktopCast = render => castCommand('start', () => StartDesktopCast(state.castSelected, state.cast.revision, state.castDisplay), render);
+ export const forgetCastTarget = render => castCommand('forget', async () => {
+   await ForgetCastTarget(state.castSelected);
+   pushToast('Pairing forgotten. The target will ask for a code next time.', 'success', render);
+diff --git a/frontend/tests/cast-ui.test.mjs b/frontend/tests/cast-ui.test.mjs
+index 5383e61..2fcf094 100644
+--- a/frontend/tests/cast-ui.test.mjs
++++ b/frontend/tests/cast-ui.test.mjs
+@@ -25,12 +25,12 @@ beforeEach(() => {
+     settings: { ...settingsFixture }, draft: { ...settingsFixture },
+     route: 'cast', status: { status: 'advertising' }, details: {}, renaming: false,
+     scrollPositions: {}, focusTarget: '', toasts: [], error: '',
+-    cast: castSnapshotFixture('ready'), castSelected: '', castPin: '', castError: '', castAction: '',
++    cast: castSnapshotFixture('ready'), castSelected: '', castDisplay: '', castPin: '', castError: '', castAction: '',
+   });
+   globalThis.window = { go: { main: { App: {
+     GetCastStatus: async () => ({ ...state.cast }),
+     DiscoverCastTargets: async () => { calls.push(['discover']); },
+-    StartDesktopCast: async id => { calls.push(['start', id]); },
++    StartDesktopCast: async (id, _, display) => { calls.push(['start', id, display]); },
+     StopDesktopCast: async () => { calls.push(['stop']); },
+     SubmitCastPIN: async pin => { calls.push(['pin', pin]); },
+     ForgetCastTarget: async id => { calls.push(['forget', id]); },
+@@ -49,7 +49,7 @@ function button(action) {
+ test('casting is a separate route and does not require the first-run intro', () => {
+   state.settings.firstRun = true;
+   assert.equal(currentView(), 'cast');
+-  assert.match(html(), /Pick a TV/);
++  assert.match(html(), /Pick an AirPlay receiver/);
+   assert.doesNotMatch(html(), /id="rename-form"|data-action="dismiss-first-run"/);
+   assert.equal(state.status.status, 'advertising');
+ });
+@@ -60,11 +60,13 @@ test('discovery and target selection do not capture; sharing is explicit', async
+   assert.match(button('cast-start'), /\bdisabled\b/);
+   selectCastTarget(state.cast.targets[0].id, noop);
+   assert.equal(calls.length, 1);
++  assert.match(button('cast-start'), /\bdisabled\b/);
++  state.castDisplay = 'secondary';
+   assert.doesNotMatch(button('cast-start'), /\bdisabled\b/);
+   assert.match(html(), /class="target is-selected"[^>]*data-target-id="AABBCCDDEEFF"[^>]*aria-pressed="true"/);
+-  assert.match(html(), /Everyone can see your whole screen/);
++  assert.match(html(), /Display to share/);
+   await startDesktopCast(noop);
+-  assert.deepEqual(calls.at(-1), ['start', 'AABBCCDDEEFF']);
++  assert.deepEqual(calls.at(-1), ['start', 'AABBCCDDEEFF', 'secondary']);
+ });
+ 
+ test('discovery animates both loading indicators', () => {
+@@ -123,7 +125,7 @@ test('streaming is announced across routes without rebuilding settings', () => {
+   assert.deepEqual(renders, [{ castOnly: true }]);
+   assert.equal(state.draft.deviceName, 'Unsaved PC name');
+   state.route = 'cast';
+-  assert.match(html(), /Showing your whole screen/);
++  assert.match(html(), /Showing the selected display/);
+   state.route = 'panel';
+   assert.match(html(), /Casting to Living Room TV/);
+   assert.doesNotMatch(button('cast-stop'), /\bdisabled\b/);
+@@ -202,6 +204,7 @@ test('a stop failure stays visible with a retry action on other pages', async ()
+ 
+ test('disconnect refresh preserves the selected TV without a warning or automatic capture', async () => {
+   selectCastTarget('AABBCCDDEEFF', noop);
++  state.castDisplay = 'secondary';
+   receiveCastEvent(castSnapshotFixture('streaming', 1), noop);
+   window.go.main.App.StopDesktopCast = async () => {
+     calls.push(['stop']);
+diff --git a/frontend/tests/fixtures.mjs b/frontend/tests/fixtures.mjs
+index 9205d8d..0774b30 100644
+--- a/frontend/tests/fixtures.mjs
++++ b/frontend/tests/fixtures.mjs
+@@ -37,5 +37,6 @@ export const castTargetsFixture = [
+ 
+ export function castSnapshotFixture(status = 'stopped', revision = 0) {
+   return { revision, status, available: true, targets: structuredClone(castTargetsFixture),
++    displays: [{ id: "secondary", name: "Virtual monitor", deviceName: "DISPLAY2", supported: true, primary: false }],
+     ...(['connecting', 'pairing', 'streaming', 'stopping'].includes(status) ? { target: { ...castTargetsFixture[0] } } : {}) };
+ }
+diff --git a/frontend/wailsjs/go/main/App.d.ts b/frontend/wailsjs/go/main/App.d.ts
+index 38ae137..777568e 100644
+--- a/frontend/wailsjs/go/main/App.d.ts
++++ b/frontend/wailsjs/go/main/App.d.ts
+@@ -44,7 +44,7 @@ export function ShowSettingsPage():Promise<void>;
+ 
+ export function ShowWindow():Promise<void>;
+ 
+-export function StartDesktopCast(arg1:string,arg2:number):Promise<void>;
++export function StartDesktopCast(arg1:string,arg2:number,arg3:string):Promise<void>;
+ 
+ export function StartMirroring():Promise<void>;
+ 
+diff --git a/frontend/wailsjs/go/main/App.js b/frontend/wailsjs/go/main/App.js
+index b730183..c31edb7 100644
+--- a/frontend/wailsjs/go/main/App.js
++++ b/frontend/wailsjs/go/main/App.js
+@@ -86,8 +86,8 @@ export function ShowWindow() {
+   return window['go']['main']['App']['ShowWindow']();
+ }
+ 
+-export function StartDesktopCast(arg1, arg2) {
+-  return window['go']['main']['App']['StartDesktopCast'](arg1, arg2);
++export function StartDesktopCast(arg1, arg2, arg3) {
++  return window['go']['main']['App']['StartDesktopCast'](arg1, arg2, arg3);
+ }
+ 
+ export function StartMirroring() {
+diff --git a/frontend/wailsjs/go/models.ts b/frontend/wailsjs/go/models.ts
+index d852ea6..23949d8 100644
+--- a/frontend/wailsjs/go/models.ts
++++ b/frontend/wailsjs/go/models.ts
+@@ -26,11 +26,31 @@ export namespace main {
+ 	        this.reason = source["reason"];
+ 	    }
+ 	}
++	export class CastDisplay {
++	    id: string;
++	    name: string;
++	    deviceName: string;
++	    primary: boolean;
++	    supported: boolean;
++
++	    static createFrom(source: any = {}) {
++	        return new CastDisplay(source);
++	    }
++	    constructor(source: any = {}) {
++	        if ('string' === typeof source) source = JSON.parse(source);
++	        this.id = source["id"];
++	        this.name = source["name"];
++	        this.deviceName = source["deviceName"];
++	        this.primary = source["primary"];
++	        this.supported = source["supported"];
++	    }
++	}
+ 	export class CastSnapshot {
+ 	    revision: number;
+ 	    status: string;
+ 	    available: boolean;
+ 	    targets: CastTarget[];
++	    displays: CastDisplay[];
+ 	    target?: CastTarget;
+ 	    lastError?: string;
+ 	
+@@ -44,6 +64,7 @@ export namespace main {
+ 	        this.status = source["status"];
+ 	        this.available = source["available"];
+ 	        this.targets = this.convertValues(source["targets"], CastTarget);
++	        this.displays = this.convertValues(source["displays"], CastDisplay);
+ 	        this.target = this.convertValues(source["target"], CastTarget);
+ 	        this.lastError = source["lastError"];
+ 	    }
+diff --git a/sender.go b/sender.go
+index 0cc81c9..438ff83 100644
+--- a/sender.go
++++ b/sender.go
+@@ -30,11 +30,20 @@ type CastTarget struct {
+ 	Reason                   string `json:"reason"`
+ }
+ 
++type CastDisplay struct {
++	ID         string `json:"id"`
++	Name       string `json:"name"`
++	DeviceName string `json:"deviceName"`
++	Primary    bool   `json:"primary"`
++	Supported  bool   `json:"supported"`
++}
++
+ type CastSnapshot struct {
+ 	Revision  uint64       `json:"revision"`
+ 	Status    string       `json:"status"`
+ 	Available bool         `json:"available"`
+ 	Targets   []CastTarget `json:"targets"`
++	Displays  []CastDisplay `json:"displays"`
+ 	Target    *CastTarget  `json:"target,omitempty"`
+ 	LastError string       `json:"lastError,omitempty"`
+ }
+@@ -44,12 +53,14 @@ type castCommand struct {
+ 	CommandName string      `json:"commandName"`
+ 	Target      *CastTarget `json:"target,omitempty"`
+ 	Pin         string      `json:"pin,omitempty"`
++	DisplayID   string      `json:"displayId,omitempty"`
+ }
+ 
+ type castEvent struct {
+ 	Protocol int          `json:"protocol"`
+ 	Status   string       `json:"status"`
+ 	Targets  []CastTarget `json:"targets"`
++	Displays []CastDisplay `json:"displays"`
+ 	Error    string       `json:"error"`
+ }
+ 
+@@ -94,6 +105,7 @@ func (s *DesktopSender) Snapshot() CastSnapshot {
+ 	defer s.mu.Unlock()
+ 	result := s.snapshot
+ 	result.Targets = append([]CastTarget{}, result.Targets...)
++	result.Displays = append([]CastDisplay{}, result.Displays...)
+ 	if result.Target != nil {
+ 		target := *result.Target
+ 		result.Target = &target
+@@ -119,6 +131,7 @@ func (s *DesktopSender) discoverLocked() error {
+ 	}
+ 	s.mu.Lock()
+ 	s.snapshot.Targets = []CastTarget{}
++	s.snapshot.Displays = []CastDisplay{}
+ 	s.discovered = time.Time{}
+ 	s.mu.Unlock()
+ 	return s.launch(castCommand{CommandName: "discover"}, "discovering")
+@@ -136,7 +149,7 @@ func (s *DesktopSender) checkIdle() error {
+ 	return nil
+ }
+ 
+-func (s *DesktopSender) Start(id string, revision uint64) error {
++func (s *DesktopSender) Start(id string, revision uint64, displayID string) error {
+ 	s.operations.Lock()
+ 	defer s.operations.Unlock()
+ 	if err := s.checkIdle(); err != nil {
+@@ -145,7 +158,7 @@ func (s *DesktopSender) Start(id string, revision uint64) error {
+ 	s.mu.Lock()
+ 	if revision != s.snapshot.Revision {
+ 		s.mu.Unlock()
+-		return errors.New("desktop casting changed; select Share primary display again")
++		return errors.New("desktop casting changed; select a display and start again")
+ 	}
+ 	if time.Since(s.discovered) > time.Minute {
+ 		s.mu.Unlock()
+@@ -159,11 +172,21 @@ func (s *DesktopSender) Start(id string, revision uint64) error {
+ 			break
+ 		}
+ 	}
++	displayFound := false
++	for _, display := range s.snapshot.Displays {
++		if displayID != "" && display.ID == displayID && display.Supported {
++			displayFound = true
++			break
++		}
++	}
+ 	s.mu.Unlock()
+ 	if selected == nil {
+ 		return errors.New("select a discovered target that supports screen mirroring")
+ 	}
+-	return s.launch(castCommand{CommandName: "start", Target: selected}, "connecting")
++	if !displayFound {
++		return errors.New("select an available display before casting")
++	}
++	return s.launch(castCommand{CommandName: "start", Target: selected, DisplayID: displayID}, "connecting")
+ }
+ 
+ func (s *DesktopSender) launch(command castCommand, status string) error {
+@@ -302,6 +325,7 @@ func (s *DesktopSender) accept(run *castProcess, line string) {
+ 			}
+ 			if err == nil {
+ 				s.snapshot.Targets = event.Targets
++				s.snapshot.Displays = event.Displays
+ 				s.discovered = time.Now()
+ 				run.finish = true
+ 				// Keep discovering until the process exits so Refresh and Start
+diff --git a/sender/Program.cs b/sender/Program.cs
+index 02ac5b6..f5c0dd6 100644
+--- a/sender/Program.cs
++++ b/sender/Program.cs
+@@ -194,7 +194,8 @@ internal static class Program
+                     d.device.Features.HasFlag(AirPlayFeatures.SupportsTransientPairing),
+                     compatible ? "" : "Audio-only or no screen-mirroring service advertised.");
+             }).ToArray();
+-        Emit("ready", targets);
++        var displays = CaptureDisplay.List();
++        Console.WriteLine(JsonSerializer.Serialize(new { protocol = 1, status = "ready", targets, displays }, Json));
+     }
+ 
+     private static bool IsUsableAddress(IPAddress address) =>
+diff --git a/sender_test.go b/sender_test.go
+index e780c4a..04e018f 100644
+--- a/sender_test.go
++++ b/sender_test.go
+@@ -45,7 +45,7 @@ func testCastTarget() CastTarget {
+ 
+ func testDesktopSender() *DesktopSender {
+ 	return &DesktopSender{snapshot: CastSnapshot{
+-		Status: "ready", Available: true, Targets: []CastTarget{testCastTarget()},
++		Status: "ready", Available: true, Targets: []CastTarget{testCastTarget()}, Displays: []CastDisplay{{ID: "screen", Supported: true}},
+ 	}, discovered: time.Now()}
+ }
+ 
+@@ -80,21 +80,30 @@ func TestCastSnapshotsDoNotShareMutableTargets(t *testing.T) {
+ func TestCastStartRequiresFreshDiscoveredScreenTarget(t *testing.T) {
+ 	s := testDesktopSender()
+ 	for _, id := range []string{"", "192.168.1.20", "../../outside"} {
+-		if err := s.Start(id, s.Snapshot().Revision); err == nil {
++		if err := s.Start(id, s.Snapshot().Revision, "screen"); err == nil {
+ 			t.Errorf("accepted undiscovered id %q", id)
+ 		}
+ 	}
+ 	s.snapshot.Targets[0].CanMirror = false
+-	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision); err == nil {
++	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision, "screen"); err == nil {
+ 		t.Fatal("accepted audio-only target")
+ 	}
+ 	s.snapshot.Targets[0].CanMirror = true
+ 	s.discovered = time.Now().Add(-2 * time.Minute)
+-	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision); err == nil {
++	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision, "screen"); err == nil {
+ 		t.Fatal("accepted stale discovery")
+ 	}
+ }
+ 
++func TestCastStartRejectsUndiscoveredDisplay(t *testing.T) {
++	s := testDesktopSender()
++	for _, id := range []string{"", "unavailable"} {
++		if err := s.Start(testCastTarget().ID, s.Snapshot().Revision, id); err == nil || !strings.Contains(err.Error(), "select an available display") {
++			t.Fatalf("display %q: %v", id, err)
++		}
++	}
++}
++
+ func TestCastPINRequiresPairingAndFourASCIIDigits(t *testing.T) {
+ 	s := testDesktopSender()
+ 	for _, pin := range []string{"", "123", "12345", "abcd", "１２３４", "12\n4", "1234"} {
+@@ -137,7 +146,7 @@ func TestCastDiscoveryWaitsForWorkerExit(t *testing.T) {
+ 	if !run.finish || s.Snapshot().Status != "discovering" {
+ 		t.Fatal("discovery became idle before the worker exited")
+ 	}
+-	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision); err == nil {
++	if err := s.Start(testCastTarget().ID, s.Snapshot().Revision, "screen"); err == nil {
+ 		t.Fatal("started a second worker during discovery")
+ 	}
+ }
+@@ -148,7 +157,7 @@ func TestCastStopInvalidatesPendingStartConsent(t *testing.T) {
+ 	if err := s.Stop(); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if err := s.Start(testCastTarget().ID, revision); err == nil {
++	if err := s.Start(testCastTarget().ID, revision, "screen"); err == nil {
+ 		t.Fatal("a delayed Start overtook Stop")
+ 	}
+ 	if s.Snapshot().Status != "stopped" {
+@@ -261,7 +270,7 @@ func TestCastDisconnectRefreshesAfterCaptureExits(t *testing.T) {
+ 		t.Fatalf("disconnect did not return fresh targets: %+v", snapshot)
+ 	}
+ 	s.accept(run, `{"protocol":1,"status":"streaming"}`)
+-	if err := s.Start(target.ID, oldRevision); err == nil {
++	if err := s.Start(target.ID, oldRevision, "screen"); err == nil {
+ 		t.Fatal("disconnect refresh re-enabled an old sharing command")
+ 	}
+ 	if s.Snapshot().Status != "ready" {
