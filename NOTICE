@@ -1,0 +1,6 @@
+Pairplay modifications, 2026-12-04: explicit DXGI monitor-interface selection,
+monitor-loss checks, sender CLI/protocol display enumeration and self-check.
+New Pairplay code is GPL-3.0-or-later. MirrorMe's source retains its MIT grant;
+WinPlay retains GPL-3.0-or-later and its original third-party notices.
+The patch records the modified files, and upstream-lock.json pins source revisions.
+The independent Virtual Display Driver is not bundled or installed by this project.

@@ -1,0 +1,499 @@
+diff --git a/sender/Program.cs b/sender/Program.cs
+index ee430c5..02ac5b6 100644
+--- a/sender/Program.cs
++++ b/sender/Program.cs
+@@ -17,7 +17,7 @@ namespace MirrorMe.Sender;
+ 
+ internal sealed record Target(string Id, string Name, string Model, string Address, int Port, bool CanMirror,
+     bool SupportsTransientPairing, string Reason);
+-internal sealed record Command(int Protocol, string CommandName, Target? Target, string? Pin);
++internal sealed record Command(int Protocol, string CommandName, Target? Target, string? Pin, string? DisplayId);
+ internal sealed class AirPlayAccessException(string message) : Exception(message);
+ 
+ internal static class Program
+@@ -37,20 +37,39 @@ internal static class Program
+             Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {message}");
+     }
+ 
+-    public static async Task<int> Main()
++    public static async Task<int> Main(string[] args)
+     {
+         using var lifetime = new CancellationTokenSource();
+         var pins = Channel.CreateBounded<string>(1);
+         string phase = "start desktop casting";
+         try
+         {
++            if (args is ["--list-displays"])
++            {
++                EmitDisplays();
++                return 0;
++            }
++            if (args is ["--self-check-displays"])
++            {
++                CheckDisplaySelection();
++                Emit("ok");
++                return 0;
++            }
++            if (args is not ([] or ["--display", _]))
++                throw new InvalidDataException("Use --list-displays, --display <id>, or --self-check-displays.");
++            string? cliDisplayId = args.Length == 2 ? args[1] : null;
+             var first = await ReadCommandAsync();
+             if (first is null) return 0;
++            if (first.CommandName == "list-displays" && cliDisplayId is null)
++            {
++                EmitDisplays();
++                return 0;
++            }
+             // Pipe EOF and Stop cancel discovery, a pending PIN, or the active stream.
+             // Console's synchronized reader may block before returning its Task.
+             var input = Task.Run(() => PumpInputAsync(pins.Writer, lifetime));
+             Task operation;
+-            if (first.CommandName == "discover")
++            if (first.CommandName == "discover" && cliDisplayId is null)
+             {
+                 phase = "discover AirPlay targets";
+                 operation = DiscoverAsync(lifetime.Token);
+@@ -58,7 +77,12 @@ internal static class Program
+             else if (first.CommandName == "start" && first.Target is { } target)
+             {
+                 phase = "mirror the desktop (check AirPlay access settings or pair again)";
+-                operation = MirrorAsync(target, pins.Reader, lifetime.Token);
++                if (cliDisplayId is not null && first.DisplayId is not null
++                    && !StringComparer.OrdinalIgnoreCase.Equals(cliDisplayId, first.DisplayId))
++                    throw new InvalidDataException("The selected display IDs disagree.");
++                var displayId = cliDisplayId ?? first.DisplayId;
++                var display = displayId is null ? null : CaptureDisplay.Resolve(CaptureDisplay.List(), displayId);
++                operation = MirrorAsync(target, display, pins.Reader, lifetime.Token);
+             }
+             else throw new InvalidDataException("Unsupported sender command.");
+ 
+@@ -94,6 +118,24 @@ internal static class Program
+         }
+     }
+ 
++    private static void EmitDisplays()
++    {
++        var displays = CaptureDisplay.List();
++        Console.WriteLine(JsonSerializer.Serialize(new { protocol = 1, status = "displays", displays }, Json));
++    }
++
++    private static void CheckDisplaySelection()
++    {
++        var primary = new CaptureDisplay("primary", "Primary", "first", 0, 0, 1920, 1080, true, true);
++        var secondary = new CaptureDisplay("secondary", "Secondary", "second", -1920, 0, 1920, 1080, false, true);
++        if (CaptureDisplay.Resolve([primary, secondary], "secondary") != secondary)
++            throw new InvalidOperationException("The requested secondary display was not selected.");
++
++        try { CaptureDisplay.Resolve([primary], "secondary"); }
++        catch (InvalidOperationException) { return; }
++        throw new InvalidOperationException("A missing display silently selected another display.");
++    }
++
+     private static async Task<Command?> ReadCommandAsync()
+     {
+         string? line = await Console.In.ReadLineAsync();
+@@ -160,7 +202,7 @@ internal static class Program
+         && !IPAddress.IsLoopback(address) && !address.Equals(IPAddress.Any)
+         && address.GetAddressBytes()[0] is > 0 and < 224;
+ 
+-    private static async Task MirrorAsync(Target target, ChannelReader<string> pins, CancellationToken ct)
++    private static async Task MirrorAsync(Target target, CaptureDisplay? display, ChannelReader<string> pins, CancellationToken ct)
+     {
+         if (!target.CanMirror || target.Port is < 1 or > 65535 || target.Id.Length is < 1 or > 256
+             || !IPAddress.TryParse(target.Address, out var address) || !IsUsableAddress(address))
+@@ -168,7 +210,7 @@ internal static class Program
+ 
+         await using var session = await ConnectAsync(target, address, pins, ct);
+         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+-        await using var source = new ScreenMirrorSource(fps: 30);
++        await using var source = new ScreenMirrorSource(display, fps: 30);
+         source.Failed += ex => failed.TrySetException(ex);
+         // Capture/encoder details (sizes, encoder name, renegotiations) go to stderr,
+         // never stdout, which carries only typed protocol events. They contain no keys
+diff --git a/sender/README.md b/sender/README.md
+index ba63d16..8fc8fb6 100644
+--- a/sender/README.md
++++ b/sender/README.md
+@@ -5,13 +5,13 @@ It integrates WinPlay Core and Capture, pinned by `dependency.json`, not WinPlay
+ tray app or CLI. The existing native receiver is unchanged. No .NET installation,
+ Bonjour service, FFmpeg executable, or runtime download is required by users.
+ 
+-**Requirements:** Windows 11 22H2 or later, an active, unrotated primary display
++**Requirements:** Windows 11 22H2 or later, an active, unrotated display
+ on a Direct3D 11 adapter, and a screen-capable AirPlay receiver on the same IPv4
+ LAN. Apple TV is the initial target; compatibility with other AirPlay generations
+-and vendors is not guaranteed. The preview shares primary-display SDR video at
++and vendors is not guaranteed. The preview shares one display's SDR video at
+ 30 fps, fitted to the target's advertised resolution, including the Windows
+ mouse pointer. It does not send desktop
+-audio, offer an extended desktop, select other monitors, capture protected video,
++audio, offer an extended desktop, capture protected video,
+ or automatically reconnect/start sharing. Discovery also lists audio-only targets,
+ but they cannot be selected for screen sharing.
+ 
+@@ -31,6 +31,14 @@ target list after the capture process exits. The UI retains the selected target
+ if it is still discovered. This never reconnects or resumes capture; cancelling
+ discovery and quitting do not start another scan.
+ 
++For an explicit selection, run the helper with `--list-displays` and use the
++selected supported display's `id` as `displayId` in the protocol 1 `start`
++message. Alternatively pass `--display <id>` while supplying the same start
++message on stdin. The original host can omit `displayId` for primary display
++sharing. Disconnecting or reassigning the selected monitor ends the share.
++Run `--self-check-displays` to check secondary-display and missing-display
++selection without network access.
++
+ ## Build
+ 
+ Run `.\scripts\build-sender.ps1` (also called by `build-app.ps1`). Build-time
+@@ -50,7 +58,8 @@ pointing at the frozen sender tree. It uses
+ includes its resolved runtime/reference package downloads, and leaves the normal
+ build inputs untouched. The checked-in patch:
+ 
+-- selects the actual primary monitor and refuses unsupported rotation;
++- binds an explicit choice to its Windows monitor interface, stops on loss,
++  and refuses unsupported rotation or cloned displays for explicit selection;
+ - sizes capture from the duplicated output mode rather than DPI-virtualized desktop
+   coordinates (scaled displays otherwise sent only the pointer), and fails if a
+   duplicated frame no longer matches that size;
+diff --git a/sender/winplay.patch b/sender/winplay.patch
+index c6eed40..1e137d6 100644
+--- a/sender/winplay.patch
++++ b/sender/winplay.patch
+@@ -1,5 +1,103 @@
++diff --git a/src/WinPlay.Capture/CaptureDisplay.cs b/src/WinPlay.Capture/CaptureDisplay.cs
++new file mode 100644
++index 0000000..a42b265
++--- /dev/null
+++++ b/src/WinPlay.Capture/CaptureDisplay.cs
++@@ -0,0 +1,92 @@
+++// SPDX-License-Identifier: GPL-3.0-or-later
+++using System.Runtime.InteropServices;
+++using System.Security.Cryptography;
+++using System.Text;
+++using Vortice.DXGI;
+++
+++namespace WinPlay.Capture;
+++
+++public sealed record CaptureDisplay(string? Id, string Name, string DeviceName, int Left, int Top,
+++    int Width, int Height, bool Primary, bool Supported)
+++{
+++    public static IReadOnlyList<CaptureDisplay> List()
+++    {
+++        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+++        var displays = new List<CaptureDisplay>();
+++        for (uint i = 0; factory.EnumAdapters1(i, out IDXGIAdapter1 adapter).Success; i++)
+++        {
+++            using (adapter)
+++            {
+++                for (uint j = 0; adapter.EnumOutputs(j, out IDXGIOutput output).Success; j++)
+++                {
+++                    using (output)
+++                    {
+++                        var description = output.Description;
+++                        if (!description.AttachedToDesktop) continue;
+++                        var bounds = description.DesktopCoordinates;
+++                        var (id, name) = Identify(description.DeviceName);
+++                        displays.Add(new CaptureDisplay(id, name, description.DeviceName, bounds.Left, bounds.Top,
+++                            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, bounds.Left == 0 && bounds.Top == 0,
+++                            id is not null && SupportsRotation(description.Rotation)));
+++                    }
+++                }
+++            }
+++        }
+++        return displays.OrderByDescending(display => display.Primary).ThenBy(display => display.DeviceName).ToArray();
+++    }
+++
+++    public static CaptureDisplay Resolve(IReadOnlyList<CaptureDisplay> displays, string id)
+++    {
+++        if (string.IsNullOrEmpty(id))
+++            throw new InvalidOperationException("Select a display before starting to share.");
+++        var matches = displays.Where(display => StringComparer.OrdinalIgnoreCase.Equals(display.Id, id)).ToArray();
+++        if (matches.Length != 1)
+++            throw new InvalidOperationException("The selected display is no longer available. Refresh the display list and select it again.");
+++        if (!matches[0].Supported)
+++            throw new NotSupportedException("The selected display cannot be captured in its current configuration.");
+++        return matches[0];
+++    }
+++
+++    internal static bool SupportsRotation(ModeRotation rotation) =>
+++        rotation is ModeRotation.Identity or ModeRotation.Unspecified;
+++
+++    internal void EnsureAvailable()
+++    {
+++        if (!StringComparer.OrdinalIgnoreCase.Equals(Identify(DeviceName).Id, Id))
+++            throw new InvalidOperationException("The selected display was disconnected or changed. Start sharing again.");
+++    }
+++
+++    private static (string? Id, string Name) Identify(string deviceName)
+++    {
+++        string? path = null;
+++        string name = deviceName;
+++        // A cloned desktop cannot isolate one physical destination. Require exactly one active monitor interface.
+++        for (uint i = 0; ; i++)
+++        {
+++            var monitor = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
+++            const uint getDeviceInterfaceName = 1;
+++            const uint activeMonitor = 1;
+++            if (!EnumDisplayDevicesW(deviceName, i, ref monitor, getDeviceInterfaceName)) break;
+++            if ((monitor.StateFlags & activeMonitor) == 0) continue;
+++            if (path is not null || string.IsNullOrWhiteSpace(monitor.DeviceId)) return (null, deviceName);
+++            path = monitor.DeviceId;
+++            if (!string.IsNullOrWhiteSpace(monitor.DeviceString)) name = monitor.DeviceString;
+++        }
+++        return (path is null ? null : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()))), name);
+++    }
+++
+++    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+++    private struct DisplayDevice
+++    {
+++        public int Size;
+++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+++        public uint StateFlags;
+++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceId;
+++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+++    }
+++
+++    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+++    [return: MarshalAs(UnmanagedType.Bool)]
+++    private static extern bool EnumDisplayDevicesW(string deviceName, uint deviceNumber, ref DisplayDevice display, uint flags);
+++}
+ diff --git a/src/WinPlay.Capture/DesktopDuplicator.cs b/src/WinPlay.Capture/DesktopDuplicator.cs
+-index 22111b1..49bcdd3 100644
++index 22111b1..41c2e61 100644
+ --- a/src/WinPlay.Capture/DesktopDuplicator.cs
+ +++ b/src/WinPlay.Capture/DesktopDuplicator.cs
+ @@ -3,6 +3,7 @@ using SharpGen.Runtime;
+@@ -10,45 +108,72 @@ index 22111b1..49bcdd3 100644
+  
+  namespace WinPlay.Capture;
+  
+-@@ -16,6 +17,8 @@ namespace WinPlay.Capture;
++@@ -16,6 +17,9 @@ namespace WinPlay.Capture;
+  internal sealed class DesktopDuplicator : IDisposable
+  {
+      private readonly IDXGIOutputDuplication _duplication;
+++    private readonly CaptureDisplay? _display;
+ +    private readonly DesktopPointer _pointer = new();
+ +    private ID3D11Texture2D? _pointerStaging;
+  
+      public ID3D11Device Device { get; }
+      public ID3D11DeviceContext Context { get; }
+-@@ -27,7 +30,9 @@ internal sealed class DesktopDuplicator : IDisposable
++@@ -23,30 +27,93 @@ internal sealed class DesktopDuplicator : IDisposable
++     public int Height { get; }
++     public Format Format { get; }
++ 
++-    public DesktopDuplicator()
+++    public DesktopDuplicator(CaptureDisplay? display = null)
+      {
+++        _display = display;
+          FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0];
+          // BgraSupport enables the video processor; VideoSupport enables the color-convert path.
+ -        D3D11.D3D11CreateDevice(null, DriverType.Hardware,
+ +        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+-+        using var primaryAdapter = FindPrimaryAdapter(factory, out uint outputIndex);
+-+        D3D11.D3D11CreateDevice(primaryAdapter, DriverType.Unknown,
+++        using var adapter = FindAdapter(factory, display, out IDXGIOutput selectedOutput);
+++        using var output = selectedOutput;
+++        using var output1 = output.QueryInterface<IDXGIOutput1>();
+++        D3D11.D3D11CreateDevice(adapter, DriverType.Unknown,
+              DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, levels,
+              out ID3D11Device? device).CheckError();
+          Device = device!;
+-@@ -35,18 +40,59 @@ internal sealed class DesktopDuplicator : IDisposable
++         Context = Device.ImmediateContext;
+  
+-         using var dxgiDevice = Device.QueryInterface<IDXGIDevice>();
+-         using var adapter = dxgiDevice.GetAdapter();
++-        using var dxgiDevice = Device.QueryInterface<IDXGIDevice>();
++-        using var adapter = dxgiDevice.GetAdapter();
+ -        adapter.EnumOutputs(0, out IDXGIOutput output).CheckError();
+-+        adapter.EnumOutputs(outputIndex, out IDXGIOutput output).CheckError();
+-         using (output)
+-         using (var output1 = output.QueryInterface<IDXGIOutput1>())
+-         {
+--            var desc = output.Description;
+--            Width = desc.DesktopCoordinates.Right - desc.DesktopCoordinates.Left;
+--            Height = desc.DesktopCoordinates.Bottom - desc.DesktopCoordinates.Top;
+-             _duplication = output1.DuplicateOutput(Device);
++-        using (output)
++-        using (var output1 = output.QueryInterface<IDXGIOutput1>())
+++        try
+++        {
+++            display?.EnsureAvailable();
+++            var duplication = output1.DuplicateOutput(Device);
+ +            // Size from the duplication, not DesktopCoordinates: in a process that is not
+ +            // per-monitor DPI aware, DesktopCoordinates are DPI-virtualized (e.g. 1664x1109
+ +            // for a 2496x1664 panel at 150%), but duplicated frames are always physical.
+ +            // CopyResource silently does nothing when the sizes differ, which sends only
+ +            // the composited pointer over a blank desktop.
+-+            (Width, Height) = CaptureSize(_duplication.Description);
+++            try
+++            {
+++                display?.EnsureAvailable();
+++                (Width, Height) = CaptureSize(duplication.Description);
+++                _duplication = duplication;
+++            }
+++            catch
+++            {
+++                duplication.Dispose();
+++                throw;
+++            }
+++        }
+++        catch
++         {
++-            var desc = output.Description;
++-            Width = desc.DesktopCoordinates.Right - desc.DesktopCoordinates.Left;
++-            Height = desc.DesktopCoordinates.Bottom - desc.DesktopCoordinates.Top;
++-            _duplication = output1.DuplicateOutput(Device);
+++            Context.Dispose();
+++            Device.Dispose();
+++            throw;
+          }
+          Format = Format.B8G8R8A8_UNorm;
+      }
+@@ -63,7 +188,7 @@ index 22111b1..49bcdd3 100644
+ +                $"The desktop changed size ({width}x{height} to {frame.Width}x{frame.Height}). Start sharing again.");
+ +    }
+ +
+-+    private static IDXGIAdapter1 FindPrimaryAdapter(IDXGIFactory1 factory, out uint outputIndex)
+++    private static IDXGIAdapter1 FindAdapter(IDXGIFactory1 factory, CaptureDisplay? display, out IDXGIOutput selectedOutput)
+ +    {
+ +        for (uint i = 0; factory.EnumAdapters1(i, out IDXGIAdapter1 adapter).Success; i++)
+ +        {
+@@ -72,41 +197,54 @@ index 22111b1..49bcdd3 100644
+ +            {
+ +                for (uint j = 0; adapter.EnumOutputs(j, out IDXGIOutput output).Success; j++)
+ +                {
+-+                    using (output)
+++                    try
+ +                    {
+ +                        var desc = output.Description;
+-+                        if (desc.AttachedToDesktop && desc.DesktopCoordinates.Left == 0 && desc.DesktopCoordinates.Top == 0)
+-+                        {
+-+                            if (desc.Rotation is not ModeRotation.Identity and not ModeRotation.Unspecified)
+-+                                throw new NotSupportedException("Rotated primary displays are not supported yet.");
+-+                            outputIndex = j;
+-+                            selected = true;
+-+                            return adapter;
+-+                        }
+++                        if (!desc.AttachedToDesktop) continue;
+++                        if (display is null
+++                            ? desc.DesktopCoordinates.Left != 0 || desc.DesktopCoordinates.Top != 0
+++                            : !StringComparer.OrdinalIgnoreCase.Equals(desc.DeviceName, display.DeviceName)) continue;
+++                        if (!CaptureDisplay.SupportsRotation(desc.Rotation))
+++                            throw new NotSupportedException("Rotated displays are not supported yet.");
+++                        display?.EnsureAvailable();
+++                        selectedOutput = output;
+++                        selected = true;
+++                        return adapter;
+ +                    }
+++                    finally { if (!selected) output.Dispose(); }
+ +                }
+ +            }
+ +            finally { if (!selected) adapter.Dispose(); }
+ +        }
+-+        throw new InvalidOperationException("No primary desktop display is available for capture.");
+++        throw new InvalidOperationException(display is null ? "No primary desktop display is available for capture."
+++            : "The selected display is no longer available. Start sharing again.");
+ +    }
+ +
+      /// <summary>Creates a texture matching the desktop, suitable as a video-processor input.</summary>
+      public ID3D11Texture2D CreateBgraTexture() => Device.CreateTexture2D(new Texture2DDescription
+      {
+-@@ -69,7 +115,7 @@ internal sealed class DesktopDuplicator : IDisposable
++@@ -69,28 +136,105 @@ internal sealed class DesktopDuplicator : IDisposable
+      /// </summary>
+      public bool TryCaptureInto(ID3D11Texture2D dest, int timeoutMs)
+      {
+ -        Result acquire = _duplication.AcquireNextFrame((uint)timeoutMs, out OutduplFrameInfo _, out IDXGIResource? resource);
+++        _display?.EnsureAvailable();
+ +        Result acquire = _duplication.AcquireNextFrame((uint)timeoutMs, out OutduplFrameInfo frame, out IDXGIResource? resource);
+          if (acquire == Vortice.DXGI.ResultCode.WaitTimeout)
+          {
+              resource?.Dispose();
+-@@ -78,19 +124,88 @@ internal sealed class DesktopDuplicator : IDisposable
+++            _display?.EnsureAvailable();
++             return false;
++         }
+++        if (acquire == Vortice.DXGI.ResultCode.AccessLost && _display is not null)
+++        {
+++            resource?.Dispose();
+++            throw new InvalidOperationException("Windows ended capture of the selected display. Start sharing again.");
+++        }
+          acquire.CheckError();
+          try
+          {
+++            _display?.EnsureAvailable();
+ +            UpdatePointer(frame);
+              using var texture = resource!.QueryInterface<ID3D11Texture2D>();
+ +            CheckFrameSize(Width, Height, texture.Description);
+@@ -445,10 +583,27 @@ index 00f0167..b6a7055 100644
+  
+      public void Dispose()
+ diff --git a/src/WinPlay.Capture/ScreenMirrorSource.cs b/src/WinPlay.Capture/ScreenMirrorSource.cs
+-index a264439..8e1ee5b 100644
++index a264439..2744d01 100644
+ --- a/src/WinPlay.Capture/ScreenMirrorSource.cs
+ +++ b/src/WinPlay.Capture/ScreenMirrorSource.cs
+-@@ -27,6 +27,7 @@ public sealed class ScreenMirrorSource : IH264VideoSource
++@@ -5,7 +5,7 @@ using WinPlay.Core.Mirror;
++ namespace WinPlay.Capture;
++ 
++ /// <summary>
++-/// <see cref="IH264VideoSource"/> that mirrors the primary desktop: DXGI Desktop
+++/// <see cref="IH264VideoSource"/> that mirrors one desktop display: DXGI Desktop
++ /// Duplication → GPU BGRA → NV12 (color-convert + scale) → Media Foundation H.264 →
++ /// Annex-B access units. The encode resolution is negotiated from the receiver's
++ /// advertised display size (never hardcoded), fit to the desktop aspect ratio. Runs the
++@@ -17,6 +17,7 @@ public sealed class ScreenMirrorSource : IH264VideoSource
++ {
++     private readonly int _fps;
++     private readonly int _bitrateOverride;
+++    private readonly CaptureDisplay? _display;
++     private Thread? _thread;
++     private volatile bool _stopped;
++     private int _receiverDisplayW;
++@@ -27,10 +28,17 @@ public sealed class ScreenMirrorSource : IH264VideoSource
+  
+      public event Action<ReadOnlyMemory<byte>, bool>? FrameEncoded;
+      public event Action<string>? Diagnostic;
+@@ -456,7 +611,26 @@ index a264439..8e1ee5b 100644
+  
+      /// <param name="bitrateMbps">Encoder bitrate; 0 = auto (scaled to the negotiated resolution).</param>
+      public ScreenMirrorSource(int fps = 60, int bitrateMbps = 0)
+-@@ -111,7 +112,7 @@ public sealed class ScreenMirrorSource : IH264VideoSource
+++        : this(null, fps, bitrateMbps)
++     {
+++    }
+++
+++    public ScreenMirrorSource(CaptureDisplay? display, int fps = 60, int bitrateMbps = 0)
+++    {
+++        _display = display;
++         _fps = fps;
++         _bitrateOverride = bitrateMbps * 1_000_000;
++     }
++@@ -63,7 +71,7 @@ public sealed class ScreenMirrorSource : IH264VideoSource
++         IH264Encoder? encoder = null;
++         try
++         {
++-            capture = new DesktopDuplicator();
+++            capture = new DesktopDuplicator(_display);
++             int srcW = capture.Width, srcH = capture.Height;
++ 
++             // Negotiate the encode size: fit the desktop into the receiver's advertised
++@@ -111,7 +119,7 @@ public sealed class ScreenMirrorSource : IH264VideoSource
+          }
+          catch (Exception ex)
+          {
+@@ -465,7 +639,7 @@ index a264439..8e1ee5b 100644
+          }
+          finally
+          {
+-@@ -125,7 +126,9 @@ public sealed class ScreenMirrorSource : IH264VideoSource
++@@ -125,7 +133,9 @@ public sealed class ScreenMirrorSource : IH264VideoSource
+      {
+          try
+          {

@@ -1,0 +1,25 @@
+name: Sender prototype
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  sender:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.426
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build patched sender from pinned sources
+        shell: pwsh
+        run: ./scripts/Build-Prototype.ps1
+      - name: Run process and capture regressions without recording a screen
+        shell: pwsh
+        run: ./scripts/Test-Prototype.ps1
