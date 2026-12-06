@@ -2,9 +2,9 @@
 
 Pairplay is an experimental Windows AirPlay application based on the pinned MirrorMe project. The intended Windows x64 alpha combines its existing receiver and GUI with a sender that can explicitly select a physical or virtual display. It is intended to work with the native macOS AirPlay Receiver, without a Mac companion app.
 
-**Release status:** `v0.1.0-alpha.1` is in preparation, not an accepted release. The sender prototype built and passed focused Windows CI checks; the full application and installer still require a successful release build and source and license review. Clean-machine acceptance remains pending. No physical Mac, iPhone, virtual-display, or rendered-frame test has been completed. See [status](docs/STATUS.md).
+**Experimental alpha:** [Windows x64 downloads and SHA-256 checksums](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1). Windows packaging CI has passed full application/source verification, installation, startup and uninstall. Tagged releases repeat these checks before publishing the installer together with its matching source. Clean Windows 11 installation without internet and physical Mac, iPhone, virtual-display and rendered-frame acceptance remain unverified. See [status](docs/STATUS.md).
 
-## Planned Windows installer
+## Windows installer
 
 The installer targets Windows 11 22H2 or later, x64, with Media Foundation, and requests administrator privileges. Standard non-N/KN editions provide it; N/KN installations must have the required Media Feature Pack provisioned separately. Setup rejects systems missing the required media components. It is designed to carry the application, sender, Microsoft WebView2 Runtime installer, notices, and an optional signed Virtual Display Driver package so that installation does not require a network download. Building it does require downloading pinned build inputs. Its offline behavior remains to be verified on a clean Windows machine. For silent installation, review and accept the bundled Microsoft WebView2 Runtime license and pass `/ACCEPTWEBVIEW2TERMS`.
 

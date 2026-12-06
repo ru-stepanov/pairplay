@@ -1,6 +1,6 @@
 # Windows x64 alpha release
 
-`v0.1.0-alpha.1` is **in preparation**. Do not publish binaries until the release candidate, its matching source and notices, and the available test evidence have been reviewed together. A qualified alpha can be published with the untested scenarios disclosed; full acceptance and a stable release require the separate checks below. An automated build is evidence of the checks it ran, not hardware acceptance.
+`v0.1.0-alpha.1` is an **experimental alpha**. The tagged workflow publishes binaries only after reviewing and verifying the candidate, matching source, notices and automated test results together. Full acceptance and a stable release require the separate manual checks below. An automated build is evidence of the checks it ran, not hardware acceptance.
 
 ## Candidate and artifacts
 
@@ -23,4 +23,4 @@ For silent setup, review and accept the bundled Microsoft WebView2 Runtime licen
 - Perform and record the physical device tests in [HARDWARE-TEST.md](HARDWARE-TEST.md), including rendered frames, explicit physical and virtual display selection, selected-display removal and network failure. Test Mac/iPhone receiver and reverse-direction use separately before claiming them.
 ## Current evidence
 
-Windows run [47562127467](https://github.com/ru-stepanov/pairplay/actions/runs/47562127467) built the full app and passed sender, capture, Go, 70 frontend tests and two GUI/receiver lifecycle cycles. It stopped during source packaging because a required audio test report had not been generated; the corrected workflow now runs those tests. Local preparation and source-integrity tests passed. A successful installer build and installation check remain alpha publication gates; clean offline installation and physical hardware acceptance remain pending. See [STATUS.md](STATUS.md).
+Windows run [47678923775](https://github.com/ru-stepanov/pairplay/actions/runs/47678923775) passed the full application build, native/audio tests, sender/capture/Go/70 frontend tests, source and license collection, installer generation, installed-app launch and uninstall, and artifact integrity/safety checks. The tagged workflow repeats these checks and additionally tests reinstall, verifies every uploaded draft asset against SHA-256, then publishes and checks public download availability. Clean offline Windows 11 installation and physical hardware acceptance remain pending. See [STATUS.md](STATUS.md).
