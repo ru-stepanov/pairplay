@@ -1,14 +1,23 @@
 name: Release build
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Pairplay version for the test build
+        default: 0.1.0-alpha.1
+        type: string
   push:
     branches: [codex/offline-installer]
+    tags: ['v[0-9]*']
 permissions:
   contents: read
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
@@ -18,9 +27,24 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+      - name: Check release archive verification
+        working-directory: .
+        run: python -m unittest discover -s tests -p test_release_artifacts.py
       - name: Freeze patched upstream source
         working-directory: .
-        run: ./scripts/Prepare-Release.ps1
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          $version = '0.1.0-alpha.1'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
+          elseif ($env:DISPATCH_VERSION) { $version = $env:DISPATCH_VERSION }
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$') {
+            throw 'Use a Pairplay version such as 0.1.0-alpha.1.'
+          }
+          ./tests/Test-ReleasePreparation.ps1
+          ./scripts/Prepare-Release.ps1 -ReleaseVersion $version
+          $appVersion = (Get-Content -LiteralPath build/release-app/wails.json -Raw | ConvertFrom-Json).info.productVersion
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value @("PAIRPLAY_VERSION=$version", "PAIRPLAY_APP_VERSION=$appVersion")
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version: '1.26.8'
@@ -38,6 +62,8 @@ jobs:
         run: ./scripts/ci/setup-toolchain.ps1
       - name: Build full receiver, sender and existing GUI
         run: ./scripts/build-app.ps1 -ToolchainDirectory $env:MM_TOOLCHAIN
+      - name: Verify audio decoders and Windows-only DLL imports
+        run: ./scripts/build-audio-codecs.ps1 -Test -ToolchainBin $env:MM_TOOLCHAIN
       - name: Check sender and GUI
         run: |
           $env:PATH = "$env:MM_TOOLCHAIN;$env:PATH"
@@ -48,48 +74,133 @@ jobs:
           if ($LASTEXITCODE) { throw 'Capture tests failed.' }
           go test . -count=1
           if ($LASTEXITCODE) { throw 'App tests failed.' }
-          npm --prefix frontend test
+          node --test --test-concurrency=1 frontend/tests/*.test.mjs
           if ($LASTEXITCODE) { throw 'Frontend tests failed.' }
           ./scripts/test-app-lifecycle.ps1 -Executable build/bin/MirrorMe.exe -TestDirectory "$env:RUNNER_TEMP/pairplay-lifecycle" -Cycles 2
       - name: Collect and verify complete corresponding source and notices
         run: |
-          ./scripts/package-source-release.ps1 -ApplicationVersion 0.2.9 -ToolchainDirectory $env:MM_TOOLCHAIN -OutputPath "$env:GITHUB_WORKSPACE/build/release/Pairplay-0.1.0-alpha.1-corresponding-source.zip"
+          ./scripts/package-source-release.ps1 -ApplicationVersion $env:PAIRPLAY_APP_VERSION -ToolchainDirectory $env:MM_TOOLCHAIN -OutputPath "$env:GITHUB_WORKSPACE/build/release/Pairplay-$env:PAIRPLAY_VERSION-corresponding-source.zip"
+      - name: Build the offline x64 installer
+        working-directory: .
+        run: |
+          $innoRoot = Join-Path $env:RUNNER_TEMP 'Pairplay Inno Setup'
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
+          if ((Get-FileHash -LiteralPath $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Inno Setup SHA-256 mismatch.' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Pyrsys B.V.') { throw 'Inno Setup publisher verification failed.' }
+          $install = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$innoRoot`"" -Wait -PassThru
+          if ($install.ExitCode) { throw 'Inno Setup tool installation failed.' }
+          ./scripts/Build-Installer.ps1 -AppDirectory build/release-app/build/bin -AppExecutable MirrorMe.exe -Version $env:PAIRPLAY_VERSION -LicenseDirectory "build/release-app/build/licenses/$env:PAIRPLAY_APP_VERSION" -OutputDirectory build/release -ISCC (Join-Path $innoRoot 'ISCC.exe')
+      - name: Verify installed payload, app startup and uninstall
+        working-directory: .
+        run: |
+          ./scripts/Test-Installer.ps1 -Installer "build/release/Pairplay-Setup-x64-$env:PAIRPLAY_VERSION.exe" -AppDirectory build/release-app/build/bin -AppExecutable MirrorMe.exe -LicenseDirectory "build/release-app/build/licenses/$env:PAIRPLAY_APP_VERSION" -LifecycleScript build/release-app/scripts/test-app-lifecycle.ps1 -LogDirectory "$env:RUNNER_TEMP/pairplay-installer-logs" -Version $env:PAIRPLAY_VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          name: pairplay-application-inputs
-          path: |
-            build/release-app/build/bin/*
-            build/release-app/build/licenses/0.2.9/**
-            build/release/*.zip
-          if-no-files-found: error
-      - name: Build one EXE installer and retain driver source
+          name: pairplay-installer-logs
+          path: ${{ runner.temp }}/pairplay-installer-logs/*.log
+          if-no-files-found: ignore
+      - name: Collect Pairplay recipes, build evidence and checksums
         working-directory: .
         run: |
-          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
-          if (-not (Test-Path $compiler)) {
-            $setup = "$env:RUNNER_TEMP/innosetup.exe"
-            Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
-            $signature = Get-AuthenticodeSignature $setup
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Pyrsys B.V.') { throw 'Inno Setup publisher verification failed.' }
-            $install = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
-            if ($install.ExitCode) { throw 'Inno Setup tool installation failed.' }
-          }
-          ./scripts/Build-Installer.ps1 -AppDirectory "$env:GITHUB_WORKSPACE/build/release-app/build/bin" -AppExecutable MirrorMe.exe -Version 0.1.0 -LicenseDirectory "$env:GITHUB_WORKSPACE/build/release-app/build/licenses/0.2.9" -OutputDirectory "$env:GITHUB_WORKSPACE/build/release"
-      - name: Collect Pairplay recipes and source identity
-        working-directory: .
-        run: |
-          git archive --format=zip --output=build/release/Pairplay-0.1.0-alpha.1-project-source.zip HEAD
+          git archive --format=zip "--output=build/release/Pairplay-$env:PAIRPLAY_VERSION-project-source.zip" HEAD
           if ($LASTEXITCODE) { throw 'Project source archive failed.' }
+          $pairplayCommit = git rev-parse HEAD
+          if ($LASTEXITCODE) { throw 'Could not read the checkout commit.' }
           $appCommit = git -C build/release-app rev-parse HEAD
-          @{ pairplayCommit = '${{ github.sha }}'; applicationCommit = $appCommit; upstreamCommit = (Get-Content upstream-lock.json -Raw | ConvertFrom-Json).mirrorMe.commit; hardwareVerified = $false } | ConvertTo-Json | Set-Content build/release/build-record.json
+          if ($LASTEXITCODE) { throw 'Could not read the frozen app commit.' }
+          @{
+            version = $env:PAIRPLAY_VERSION
+            pairplayCommit = $pairplayCommit
+            applicationCommit = $appCommit
+            upstreamCommit = (Get-Content upstream-lock.json -Raw | ConvertFrom-Json).mirrorMe.commit
+            installerSmokePassed = $true
+            driverInstallTested = $false
+            hardwareVerified = $false
+          } | ConvertTo-Json | Set-Content build/release/build-record.json
           Copy-Item build/release-app/build/bin/*.build.json build/release -ErrorAction Stop
           Copy-Item build/release-app/build/bin/sender/sender.build.json build/release/sender.build.json
-          Get-ChildItem build/release -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Set-Content build/release/SHA256SUMS.txt
+          $checksums = Get-ChildItem build/release -File | Where-Object Name -ne SHA256SUMS.txt | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
+          Set-Content -LiteralPath build/release/SHA256SUMS.txt -Value (($checksums -join "`n") + "`n") -NoNewline -Encoding utf8
       - name: Scan release inputs for credentials
         working-directory: .
-        run: python build/release-app/scripts/ci/scan-artifacts.py build/release
+        run: |
+          python -m unittest discover -s tests -p test_release_artifacts.py
+          if ($LASTEXITCODE) { throw 'Release artifact verification tests failed.' }
+          python scripts/verify-release-artifacts.py build/release build/release-app/scripts/ci/scan-artifacts.py
+          if ($LASTEXITCODE) { throw 'Release artifact verification failed.' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pairplay-release
           path: build/release/*
           if-no-files-found: error
+          compression-level: 0
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'ru-stepanov/pairplay'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pairplay-release
+          path: release
+      - name: Verify draft downloads and publish the installer and source together
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sha256sum --check --strict SHA256SUMS.txt
+          test -f "Pairplay-Setup-x64-$version.exe"
+          test -f "Pairplay-$version-corresponding-source.zip"
+          test -f "Pairplay-$version-project-source.zip"
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq '.sha')
+          test "$tag_commit" = "$(jq -er '.pairplayCommit' build-record.json)"
+
+          release_info=$(mktemp)
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$release_info"; then
+            release_flags=()
+            if [[ "$version" == *-* ]]; then release_flags+=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "Pairplay $version" "${release_flags[@]}" --notes \
+              'Offline Windows 11 x64 installer, corresponding source, and SHA-256 checksums. The Windows CI checks covered app startup and uninstall. Physical AirPlay and virtual display driver acceptance are pending.'
+            gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$release_info"
+          fi
+          release_state=$(jq -r '.isDraft' "$release_info")
+          remote_assets=$(mktemp -d)
+          if (( $(jq '.assets | length' "$release_info") > 0 )); then
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$remote_assets"
+            for asset in "$remote_assets"/*; do
+              cmp "./${asset##*/}" "$asset"
+            done
+          fi
+
+          if [[ "$release_state" == true ]]; then
+            missing_assets=()
+            for asset in ./*; do
+              if [[ ! -f "$remote_assets/${asset#./}" ]]; then missing_assets+=("$asset"); fi
+            done
+            if (( ${#missing_assets[@]} > 0 )); then
+              gh release upload "$GITHUB_REF_NAME" "${missing_assets[@]}" --repo "$GITHUB_REPOSITORY"
+              gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$remote_assets" --skip-existing
+            fi
+          fi
+
+          diff -u <(find . -maxdepth 1 -type f -printf '%f\n' | sort) \
+            <(find "$remote_assets" -maxdepth 1 -type f -printf '%f\n' | sort)
+          cmp SHA256SUMS.txt "$remote_assets/SHA256SUMS.txt"
+          (cd "$remote_assets" && sha256sum --check --strict SHA256SUMS.txt)
+          if [[ "$release_state" == true ]]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft=false
+          fi
+
+          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = false
+          for asset in ./*; do
+            curl --fail --silent --show-error --location --retry 4 --retry-all-errors --range 0-0 --output /dev/null \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/${asset#./}"
+          done
