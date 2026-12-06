@@ -117,6 +117,7 @@ jobs:
             applicationCommit = $appCommit
             upstreamCommit = (Get-Content upstream-lock.json -Raw | ConvertFrom-Json).mirrorMe.commit
             installerSmokePassed = $true
+            cleanWindowsOfflineTested = $false
             driverInstallTested = $false
             hardwareVerified = $false
           } | ConvertTo-Json | Set-Content build/release/build-record.json
@@ -168,7 +169,7 @@ jobs:
             if [[ "$version" == *-* ]]; then release_flags+=(--prerelease); fi
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "Pairplay $version" "${release_flags[@]}" --notes \
-              'Offline Windows 11 x64 installer, corresponding source, and SHA-256 checksums. The Windows CI checks covered app startup and uninstall. Physical AirPlay and virtual display driver acceptance are pending.'
+              'Experimental Windows 11 22H2+ x64 installer with bundled WebView2, self-contained sender, native receiver and optional signed virtual display driver; matching source and SHA-256 checksums are attached. GitHub-hosted Windows Server CI checked installation, reinstall, app startup and uninstall. Clean Windows 11 installation without internet, physical AirPlay playback and virtual display driver acceptance have not been verified. Media Foundation is required; unprovisioned N/KN editions are unsupported. The Pairplay installer itself is unsigned. Shared WebView2 and driver installations are retained on uninstall.'
             gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$release_info"
           fi
           release_state=$(jq -r '.isDraft' "$release_info")

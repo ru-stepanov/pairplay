@@ -68,6 +68,10 @@ try {
     if (-not (Select-String -LiteralPath $setupLog -SimpleMatch 'The optional Virtual Display Driver task was skipped.' -Quiet)) {
         throw 'The install log did not confirm the driver task was skipped.'
     }
+    $reinstallLog = Join-Path $logs 'reinstall.log'
+    $reinstall = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
+        $setupFlags + @('/ACCEPTWEBVIEW2TERMS', "/LOG=`"$reinstallLog`""))
+    if ($reinstall.ExitCode) { throw "Pairplay reinstall failed ($($reinstall.ExitCode)). See $reinstallLog." }
 
     $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion
     if ($registeredVersion -ne $Version -or -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
@@ -125,4 +129,4 @@ try {
     Remove-Item -LiteralPath $testRoot -Recurse -Force
 }
 
-Write-Host 'PASS: one-file setup, packaged licenses, installed sender and GUI, and uninstall.'
+Write-Host 'PASS: consent guard, one-file setup and reinstall, packaged licenses, installed sender and GUI, and uninstall.'
