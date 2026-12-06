@@ -1,9 +1,18 @@
 {
   "mirrorMe": {"repository":"https://github.com/burkeholland/mirror-me.git","commit":"19bbbdb4ce2206156fc5d370a1548f68af1a9348"},
   "winPlay": {"repository":"https://github.com/dineshdhotrad/WinPlay.git","commit":"76c130aa7a61ae19f7d40f763ed2181136b83cc2"},
+  "virtualDisplayDriver": {
+    "repository": "https://github.com/VirtualDrivers/Virtual-Display-Driver.git",
+    "version": "26.12.2",
+    "commit": "d2ad2d565a740b47db2f890fdd31b3e65e6952e7",
+    "archiveSha256": "cbd79708437d8b431343f602e48cc80806f6d0238930adaa5e0f5ca26c2f18ce",
+    "sourceArchiveSha256": "f42fa95283694c62c74400fa0e9e46d8fc6327a22178e3b9a4e9c69e8ce2491e",
+    "license": "MIT",
+    "bundled": true,
+    "installation": "optional"
+  },
   "references": [
     {"repository":"https://github.com/FDH2/UxPlay.git","commit":"dcbeb072d537521037d9a3f99e9ce00cf0a93b71","license":"GPL-3.0"},
-    {"repository":"https://github.com/parsakhaz/open-airplay.git","commit":"1e879a982df78b630a005fcee3ce278a56b3181d","license":"GPL-3.0"},
-    {"repository":"https://github.com/VirtualDrivers/Virtual-Display-Driver.git","commit":"dc71c439285e29959c10c7597387a713bebdb42d","license":"MIT","bundled":false}
+    {"repository":"https://github.com/parsakhaz/open-airplay.git","commit":"1e879a982df78b630a005fcee3ce278a56b3181d","license":"GPL-3.0"}
   ]
 }

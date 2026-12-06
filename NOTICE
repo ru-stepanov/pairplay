@@ -1,6 +1,13 @@
-Pairplay modifications, 2026-12-04: explicit DXGI monitor-interface selection,
-monitor-loss checks, sender CLI/protocol display enumeration and self-check.
+Pairplay modifications, 2026-12-04 through 2026-12-05: explicit DXGI monitor-interface
+selection, monitor-loss checks, sender CLI/protocol display enumeration and
+self-check, GUI display selection, offline Windows setup and release recipes.
 New Pairplay code is GPL-3.0-or-later. MirrorMe's source retains its MIT grant;
 WinPlay retains GPL-3.0-or-later and its original third-party notices.
 The patch records the modified files, and upstream-lock.json pins source revisions.
-The independent Virtual Display Driver is not bundled or installed by this project.
+The offline installer includes the separately licensed MIT Virtual Display Driver
+26.12.2 as an optional, unchecked installation task. Its signed binary package,
+corresponding source and license are identified in upstream-lock.json and the
+release assets. Existing driver installations are preserved.
+The installer also includes Microsoft WebView2 Evergreen Standalone x64 under
+Microsoft's separate terms, supplied in the installed licenses directory.
+Shared WebView2 and driver installations remain after Pairplay is uninstalled.
