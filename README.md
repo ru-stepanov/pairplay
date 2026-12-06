@@ -1,12 +1,20 @@
-# pairplay
+# Pairplay
 
-Windows AirPlay application in development. Target: native macOS AirPlay Receiver with no Mac companion software; mirror or extend a desktop in either direction.
+Pairplay is an experimental Windows AirPlay application based on the pinned MirrorMe project. The intended Windows x64 alpha combines its existing receiver and GUI with a sender that can explicitly select a physical or virtual display. It is intended to work with the native macOS AirPlay Receiver, without a Mac companion app.
 
-**Current milestone is a sender technical prototype, not a finished bidirectional app.** It reuses pinned MirrorMe/WinPlay code and adds explicit physical/virtual display selection. Video is SDR, 30 fps, no audio. The MirrorMe GUI and receiver remain available in the pinned source; this milestone builds only its sender helper. No GUI rewrite.
+**Release status:** `v0.1.0-alpha.1` is in preparation, not an accepted release. The sender prototype built and passed focused Windows CI checks; the full application and installer still require a successful release build and source and license review. Clean-machine acceptance remains pending. No physical Mac, iPhone, virtual-display, or rendered-frame test has been completed. See [status](docs/STATUS.md).
 
-## Build and check
+## Planned Windows installer
 
-Windows 11 22H2+, x64, Git, Node 24 and **.NET SDK 8.0.426** are required. The first build downloads locked dependencies. A supported active unrotated DXGI output is needed for capture.
+The installer targets Windows 11 22H2 or later, x64, with Media Foundation, and requests administrator privileges. Standard non-N/KN editions provide it; N/KN installations must have the required Media Feature Pack provisioned separately. Setup rejects systems missing the required media components. It is designed to carry the application, sender, Microsoft WebView2 Runtime installer, notices, and an optional signed Virtual Display Driver package so that installation does not require a network download. Building it does require downloading pinned build inputs. Its offline behavior remains to be verified on a clean Windows machine. For silent installation, review and accept the bundled Microsoft WebView2 Runtime license and pass `/ACCEPTWEBVIEW2TERMS`.
+
+Select the optional driver only if you want to try an extended Windows desktop. In Windows display settings, enable an extended monitor and select that display in Pairplay before starting capture. Driver installation can require a restart. Setup reports a driver failure separately; Pairplay may already be installed. Uninstalling Pairplay leaves shared WebView2 and the virtual display driver in place; manage those separately in Windows because other applications may use them.
+
+On the Mac, enable AirPlay Receiver and use the same IPv4 LAN. Display sharing exposes the entire selected screen, including notifications. Explicit selection is designed to stop if the chosen display disappears, rather than switch to the primary display. This behavior and actual virtual-display compatibility still need hardware acceptance. Do not disable firewall protections to make discovery work.
+
+## Sender prototype
+
+For development, Windows 11 22H2+, x64, Git, Node 24 and .NET SDK 8.0.426 are required; the first build downloads locked dependencies.
 
 ```powershell
 git clone --recurse-submodules https://github.com/ru-stepanov/pairplay.git
@@ -15,31 +23,14 @@ cd pairplay
 ./scripts/Test-Prototype.ps1
 ```
 
-Builds in `build/mirror-me` without modifying the submodule. Keep that folder for inspection; move it before repeating a fresh build. Output: `build/mirror-me/build/bin/sender/MirrorMe.Sender.exe`. Keep its whole sender directory together. Build receipts, source archives, original notices and dependency inputs remain under `build/mirror-me/build/native-sender/source`. This is a development build, not an approved release bundle.
+The sender is built under `build/mirror-me/build/bin/sender`. Keep the directory together. The prototype sends SDR video at 30 fps without audio. See [hardware test](docs/HARDWARE-TEST.md) for the acceptance procedure. Discovery alone does not start capture; successful sender network writes do not prove that the Mac rendered frames.
 
-## Try Windows → Mac
+## Further information
 
-Enable the built-in AirPlay Receiver on the Mac; both machines must be on the same IPv4 LAN. Allow connections from your Windows PC using the Mac's AirPlay access settings. Do not disable your firewall.
-
-1. Run the helper with `--list-displays`. Pick an entry with `supported: true`; copy its opaque `id`.
-2. Run the helper without arguments. Enter `{"protocol":1,"commandName":"discover"}` and wait for `ready`. Copy the complete chosen target object from `targets`.
-3. Run `MirrorMe.Sender.exe --display <id>` with the chosen ID. Enter `{"protocol":1,"commandName":"start","target":TARGET}` replacing TARGET with that full object. This explicitly shares the entire selected screen, including notifications.
-4. If `pairing` is requested, enter `{"protocol":1,"commandName":"pin","pin":"1234"}` using the code shown on the Mac. Never put PINs in command arguments or saved logs.
-5. Enter `{"protocol":1,"commandName":"stop"}` to stop; closing stdin also stops the helper. Discovery alone never captures. `streaming` proves completed network writes, not rendered Mac frames.
-
-For extension, separately install the signed [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.2), add one monitor and choose **Extend these displays** in Windows Settings. Select that monitor explicitly in step 1. Pairplay does not install or bundle the driver. Its actual DXGI capture compatibility must be checked on the target machine. Explicit selection fails if the monitor disappears; it never falls back to primary. Starting the helper without a display ID retains MirrorMe's primary-display behavior for GUI compatibility.
-
-## Architecture and evidence
-
-- [Architecture](docs/ARCHITECTURE.md)
+- [Release preparation and acceptance](docs/RELEASE.md)
 - [Actual checks and blockers](docs/STATUS.md)
+- [Source and redistribution inventory](docs/PROVENANCE.md)
+- [Changelog](CHANGELOG.md)
 - [Pinned upstream versions](upstream-lock.json)
-- [Source and license review](docs/PROVENANCE.md)
-- [Physical Mac/virtual-display acceptance test](docs/HARDWARE-TEST.md)
-- [Agent and commit rules](AGENTS.md)
 
-MirrorMe's maintainers report physical Mac playback for their upstream sender. Pairplay's modifications require their own physical test. There is no claim here that the complete product, reverse direction, or extended display has passed hardware acceptance.
-
-## Licenses
-
-Pairplay's new source is GPL-3.0-or-later; inherited source retains its original notices. MirrorMe's own application source is MIT, its combined receiver has GPL dependencies, and WinPlay sender is GPL-3.0-or-later with further notices. See LICENSE, the pinned submodule and docs/PROVENANCE.md. Preserve corresponding sources and notices before distributing binaries.
+Pairplay's new source is GPL-3.0-or-later; inherited components retain their own licenses. The combined native receiver has GPL dependencies, and the separate WinPlay-based sender is GPL-3.0-or-later. Full notices and matching corresponding source must accompany a distribution; see [provenance](docs/PROVENANCE.md).
