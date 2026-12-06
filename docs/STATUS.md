@@ -2,6 +2,12 @@
 
 Pairplay is an experimental alpha, not a hardware-accepted bidirectional product.
 
+## Published alpha
+
+[v0.1.0-alpha.1](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1) was published from commit `14b594effaca2926f58e542756a0f887d098eb29`. [Tagged Windows build and publication run 47680402380](https://github.com/ru-stepanov/pairplay/actions/runs/47680402380) passed both jobs. It verified installation, reinstall, installed GUI/sender startup, uninstall, all source/license gates, draft asset redownloads and SHA-256, and public asset availability.
+
+The EXE is `Pairplay-Setup-x64-0.1.0-alpha.1.exe` (338950244 bytes), SHA-256 `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. An independent public download check returned HTTP 200, and every one of the nine entries in `SHA256SUMS.txt` matched GitHub's uploaded-asset SHA-256 digest. The release includes matching corresponding source, project recipes, driver source, licenses in the installer, and build receipts. The public build record explicitly sets `cleanWindowsOfflineTested=false`, `driverInstallTested=false`, and `hardwareVerified=false`.
+
 ## Windows packaging and CI
 
 [Windows run 47678923775](https://github.com/ru-stepanov/pairplay/actions/runs/47678923775), commit `e370be0`, completed successfully on GitHub-hosted Windows Server 2025:
