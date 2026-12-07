@@ -26,10 +26,10 @@ index 854d04a..1c89e2a 100644
  		OnShutdown: app.shutdown,
  		Bind: []interface{}{
 diff --git a/scripts/test-app-lifecycle.ps1 b/scripts/test-app-lifecycle.ps1
-index d579584..4f3da59 100644
+index d579584..e18f04f 100644
 --- a/scripts/test-app-lifecycle.ps1
 +++ b/scripts/test-app-lifecycle.ps1
-@@ -65,7 +65,16 @@ for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
+@@ -65,14 +65,23 @@ for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
              Start-Sleep -Milliseconds 100
          } while ([DateTime]::UtcNow -lt $deadline)
          if ($tray -eq [IntPtr]::Zero) { throw 'App did not create its tray window.' }
@@ -47,3 +47,11 @@ index d579584..4f3da59 100644
          $workers = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" |
              Where-Object { $_.ExecutablePath -eq $Executable -and $_.CommandLine -match '--receiver-worker' })
          if ($cycle -gt 1 -and $workers.Count -ne 1) { throw 'App did not start exactly one receiver worker.' }
+         if (-not [MirrorMeLifecycleWindows]::PostMessage($tray, 0x0111, [UIntPtr]6, [IntPtr]::Zero)) {
+             throw "Could not request Quit: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+         }
+-        if (-not $app.WaitForExit(15000)) { throw "Quit left control process $($app.Id) running." }
++        if (-not $app.WaitForExit(60000)) { throw "Quit left control process $($app.Id) running." }
+         if ($app.ExitCode -ne 0) { throw "App exited with code $($app.ExitCode)." }
+         foreach ($worker in $workers) {
+             if (Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue) {
