@@ -19,6 +19,13 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     throw 'Run this installer smoke test under a non-elevated Windows account.'
 }
 
+$systemWriteDenied = $false
+try {
+    $machineSoftware = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE', $true)
+    if ($machineSoftware) { $machineSoftware.Dispose() }
+} catch [UnauthorizedAccessException] { $systemWriteDenied = $true } catch [System.Security.SecurityException] { $systemWriteDenied = $true }
+if (-not $systemWriteDenied) { throw 'The test token can write to machine-wide Software; it is not a standard-user context.' }
+Write-Host 'PASS: administrator membership disabled and machine-wide registry writes denied.'
 function Assert-SameFile([string]$Original, [string]$Installed) {
     if (-not (Test-Path -LiteralPath $Installed -PathType Leaf) -or
         (Get-FileHash -LiteralPath $Original).Hash -ne (Get-FileHash -LiteralPath $Installed).Hash) {

@@ -22,7 +22,7 @@ jobs:
           run-id: 47782367025
           github-token: ${{ github.token }}
           path: build
-      - name: Exercise the frozen installer under a standard account
+      - name: Exercise the frozen installer without administrator privileges
         shell: pwsh
         run: ./tests/Test-InstallerAsUser.ps1 -Installer build/release/Pairplay-Setup-x64-0.1.0-alpha.2.exe -AppDirectory build/release-app/build/bin -AppExecutable MirrorMe.exe -LicenseDirectory build/release-app/build/licenses/0.2.9 -LifecycleScript build/release-app/scripts/test-app-lifecycle.ps1 -LogDirectory "$env:RUNNER_TEMP/pairplay-installer-logs" -Version 0.1.0-alpha.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
