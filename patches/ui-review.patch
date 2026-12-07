@@ -1,0 +1,37 @@
+diff --git a/frontend/tests/browser-review.mjs b/frontend/tests/browser-review.mjs
+index ace1572..5fa2051 100644
+--- a/frontend/tests/browser-review.mjs
++++ b/frontend/tests/browser-review.mjs
+@@ -190,6 +190,12 @@ try {
+   const fits = selector => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)});
+     return Boolean(el) && el.getBoundingClientRect().bottom <= innerHeight; })()`);
+ 
++  for (const route of ['settings', 'cast']) {
++    await open(`route=${route}&language=ru`);
++    await check(`russian-${route}`);
++    assert.match(await text(), route === 'settings' ? /Язык/ : /Найти по IP/);
++    await screenshot(`russian-${route}`);
++  }
+   for (const theme of ['light', 'dark']) {
+     for (const status of ['stopped', 'starting', 'advertising', 'connecting', 'mirroring', 'paused', 'error']) {
+       await open(`state=${status}&theme=${theme}&pin=1`);
+@@ -292,6 +298,7 @@ try {
+   await click('#cast-target-0');
+   assert.equal(await evaluate(`(() => { const style = getComputedStyle(document.querySelector('.target.is-selected'));
+     return style.borderLeftWidth === '0px' && style.backgroundColor !== 'rgba(0, 0, 0, 0)'; })()`), true, 'selected TV uses a background highlight');
++  await evaluate(`(() => { const select = document.querySelector('#field-castDisplay'); select.value = 'secondary'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+   await click('#action-cast-start');
+   await until(() => evaluate("Boolean(document.querySelector('#cast-pin'))"), 'show the TV code form');
+   await evaluate(`(() => { const input = document.querySelector('#cast-pin'); input.value = '1234';
+diff --git a/frontend/tests/preview.mjs b/frontend/tests/preview.mjs
+index 41cd29c..44c201b 100644
+--- a/frontend/tests/preview.mjs
++++ b/frontend/tests/preview.mjs
+@@ -5,6 +5,7 @@ import { settingsFixture, snapshotFixture, castSnapshotFixture } from './fixture
+ const params = new URLSearchParams(location.search);
+ let settings = {
+   ...settingsFixture,
++  language: params.get('language') || 'en',
+   firstRun: params.get('onboarding') === '1',
+   theme: params.get('theme') || 'light',
+   deviceName: params.get('name') || settingsFixture.deviceName,
