@@ -4,7 +4,7 @@ on:
     inputs:
       version:
         description: Pairplay version for the test build
-        default: 0.1.0-alpha.3
+        default: 0.1.0-alpha.4
         type: string
   push:
     tags: ['v[0-9]*']
@@ -34,11 +34,11 @@ jobs:
         env:
           DISPATCH_VERSION: ${{ inputs.version }}
         run: |
-          $version = '0.1.0-alpha.3'
+          $version = '0.1.0-alpha.4'
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
           elseif ($env:DISPATCH_VERSION) { $version = $env:DISPATCH_VERSION }
           if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$') {
-            throw 'Use a Pairplay version such as 0.1.0-alpha.3.'
+            throw 'Use a Pairplay version such as 0.1.0-alpha.4.'
           }
           ./tests/Test-ReleasePreparation.ps1
           ./scripts/Prepare-Release.ps1 -ReleaseVersion $version

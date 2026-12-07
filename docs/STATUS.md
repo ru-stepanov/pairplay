@@ -46,3 +46,7 @@ Alpha.3 passed its complete tagged run and was published; see the verified publi
 Installer: `Pairplay-Setup-x64-0.1.0-alpha.3.exe`, 338,843,871 bytes; SHA-256 `b90f73c743f27f94fce9dd63383a791cae5d5ada13a7c4a6858078d5ea890603`. This supersedes the pending-candidate wording above. Installation is per user; no display driver is installed or modified. Extension requires an existing configured display.
 
 Physical Mac/iPhone interoperability, virtual-display capture and clean offline Windows without WebView2 remain untested. The Pairplay installer is unsigned. This is an experimental release, not hardware acceptance.
+
+## Alpha.4 field diagnosis — 2026-12-07
+
+The user's MacBook Air (MacBookAir10,1) answered an HTTP `/info` request on AirPlay port 7000 with 200/AirTunes and answered a direct DNS-SD `_airplay._tcp.local` query sent to its explicitly supplied LAN IPv4 address. Pairplay alpha.3 discovery failed before enumeration: no interface accepted the multicast join; an independent socket probe returned Windows error 10042. A multicast query requesting a unicast response timed out. These checks requested discovery metadata only and did not start pairing or screen capture. No VPN/firewall/security setting was changed. Alpha.4 adds an explicit-IP discovery path for this failure mode; video rendering is still unverified.

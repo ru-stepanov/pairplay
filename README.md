@@ -6,16 +6,16 @@ Pairplay sends a Windows display to the built-in AirPlay Receiver on a Mac. It a
 
 ## Install on Windows
 
-1. Download **Pairplay-Setup-x64-0.1.0-alpha.3.exe** and check its SHA-256 against the published checksums. [Alpha.2 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.3)
+1. Download **Pairplay-Setup-x64-0.1.0-alpha.4.exe** and check its SHA-256 against the published checksums. [Alpha.4 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.4)
 2. Open the installer normally from your Windows account. Choose English or Russian and review the WebView2 terms. Setup installs Pairplay under `%LOCALAPPDATA%\Programs\Pairplay` without administrator rights. It includes Microsoft's signed, offline WebView2 x64 runtime installer for systems that need it.
-3. Open **Pairplay** from your Start menu. The application window uses MirrorMe's English controls. You can uninstall Pairplay from **Settings → Apps → Installed apps** in the same Windows account.
+3. Open **Pairplay** from your Start menu. Choose English or Русский in the application settings. The installer language is the initial default; your later choice is saved. You can uninstall Pairplay from **Settings → Apps → Installed apps** in the same Windows account.
 
-Use Windows 11 x64, version 22H2 or later, with Media Foundation available. Windows N editions need the Media Feature Pack supplied by Windows. The Pairplay installer is unsigned, and Windows may show an unknown-publisher warning. Alpha.1 was an all-users install. Alpha.2 can coexist with it and leaves the earlier app and any existing display driver in place.
+Use Windows 11 x64, version 22H2 or later, with Media Foundation available. Windows N editions need the Media Feature Pack supplied by Windows. The Pairplay installer is unsigned, and Windows may show an unknown-publisher warning. Alpha.1 was an all-users install. Alpha.4 can coexist with it and leaves the earlier app and any existing display driver in place.
 
 ## Share a Windows display with a Mac
 
 1. Connect the PC and Mac to the same IPv4 LAN. On the Mac, enable **AirPlay Receiver** and allow the Windows computer to connect.
-2. Open **Cast this PC** in Pairplay. Choose the Mac, select a screen in **Display to share**, then click **Start casting**. Enter the code from the receiver if prompted.
+2. Open **Cast this PC** in Pairplay. If automatic discovery fails, enter the local IPv4 address of the Mac and use **Find by IP**. Choose the Mac, select a screen in **Display to share**, then click **Start casting**. Enter the code from the receiver if prompted.
 3. To show a separate desktop on the Mac, select an existing second Windows display configured as **Extend these displays**. This can be a physical monitor or a virtual monitor already set up on the PC. Pairplay installs no display driver. With one active screen, it can mirror that screen.
 4. Click **Stop casting** to end the session. Everything visible on the selected screen, including notifications, is shared. The sender currently provides SDR video at 30 fps without desktop audio.
 

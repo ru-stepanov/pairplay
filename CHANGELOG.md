@@ -27,3 +27,10 @@
 - Physical-device rendering and clean offline/missing-WebView2 checks remain disclosed acceptance work, separate from automated alpha publication gates.
 
 See [release checks and exact assets](docs/RELEASE.md) and [recorded status](docs/STATUS.md).
+
+## v0.1.0-alpha.4 — discovery and language fixes
+
+- Add discovery of an explicitly entered local IPv4 receiver without a multicast-group join; no screen capture starts until the user selects a display and starts casting.
+- Provide English/Russian application controls with a saved language choice and the installer language as the first-launch default.
+- Keep normal-user installation, source/license verification and existing display-selection safeguards.
+- Physical-device rendering remains an acceptance check; a successful discovery response alone does not prove video playback.
