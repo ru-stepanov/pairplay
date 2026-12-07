@@ -9,6 +9,7 @@
 
 ## Scope and evidence
 - Reuse the pinned MirrorMe GUI/receiver/sender. Do not rewrite the GUI without a demonstrated need.
+- Install and run for the current Windows user without elevation; never install, update or remove display drivers. Extended sending uses existing configured displays only.
 - First milestone: Windows to native macOS AirPlay Receiver; select an active physical/virtual display explicitly.
 - Never silently fall back to the primary display after display removal. Stop capture on failure.
 - Preserve upstream versions, source notices, licenses, and build recipes. No binary distribution until corresponding-source obligations are satisfied.
