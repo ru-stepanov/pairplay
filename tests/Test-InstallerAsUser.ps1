@@ -27,8 +27,11 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $accountName = 'pp' + [guid]::NewGuid().ToString('N').Substring(0, 14)
 $password = ConvertTo-SecureString ('tA!' + [Convert]::ToBase64String(
     [Security.Cryptography.RandomNumberGenerator]::GetBytes(36)) + '7') -AsPlainText -Force
+Add-Type -Path (Join-Path $PSScriptRoot 'DesktopAccess.cs')
+$desktopAccess = $null
 $account = New-LocalUser -Name $accountName -Password $password -Description 'Pairplay installer smoke test'
 try {
+    $desktopAccess = [PairplayDesktopAccess]::Grant($account.SID.Value)
     $usersGroup = Get-LocalGroup -SID 'S-1-5-32-545'
     if (!(Get-LocalGroupMember $usersGroup | Where-Object SID -EQ $account.SID)) {
         Add-LocalGroupMember $usersGroup -Member $account
@@ -84,5 +87,6 @@ $smokeArguments = Get-Content -Raw (Join-Path $PSScriptRoot 'smoke-inputs.json')
     Get-Content -LiteralPath $stdout,$stderr
     if ($child.ExitCode) { throw "Standard-user installer smoke failed (exit $($child.ExitCode)). See $logs." }
 } finally {
-    Remove-LocalUser -SID $account.SID
+    try { if ($desktopAccess) { $desktopAccess.Dispose() } }
+    finally { Remove-LocalUser -SID $account.SID }
 }
