@@ -7,11 +7,17 @@ param(
     [Parameter(Mandatory)][string]$LicenseDirectory,
     [Parameter(Mandatory)][string]$LifecycleScript,
     [Parameter(Mandatory)][string]$LogDirectory,
-    [Parameter(Mandatory)][string]$Version
+    [Parameter(Mandatory)][string]$Version,
+    [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this installer smoke test under a non-elevated Windows account.'
+}
 
 function Assert-SameFile([string]$Original, [string]$Installed) {
     if (-not (Test-Path -LiteralPath $Installed -PathType Leaf) -or
@@ -34,26 +40,33 @@ $app = (Resolve-Path -LiteralPath $AppDirectory).Path
 $licenses = (Resolve-Path -LiteralPath $LicenseDirectory).Path
 $lifecycle = (Resolve-Path -LiteralPath $LifecycleScript).Path
 $logs = (New-Item -ItemType Directory -Path $LogDirectory -Force).FullName
-$testRoot = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('Pairplay setup smoke ' + [Guid]::NewGuid()))).FullName
-$installDir = Join-Path $testRoot 'Installed application'
+$temp = [IO.Path]::GetTempPath()
+$testRoot = (New-Item -ItemType Directory -Path (Join-Path $temp ('Pairplay setup smoke ' + [Guid]::NewGuid()))).FullName
+$installDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Pairplay'
 $uninstaller = Join-Path $installDir 'unins000.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Pairplay.lnk'
-$uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{ACD90E6F-8D7F-4F47-AA3C-9820A1D987A5}_is1'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Pairplay.lnk'
+$uninstallSubkey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{ACD90E6F-8D7F-4F47-AA3C-9820A1D987A5}_is1'
+$uninstallKey = "HKCU:\$uninstallSubkey"
+$machineKey = "HKLM:\$uninstallSubkey"
+$machineShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Pairplay.lnk'
+$machineVersion = Get-ItemPropertyValue -LiteralPath $machineKey -Name DisplayVersion -ErrorAction SilentlyContinue
+$machineLinkHash = if (Test-Path -LiteralPath $machineShortcut) { (Get-FileHash -LiteralPath $machineShortcut).Hash }
 $setupLog = Join-Path $logs 'setup.log'
 $uninstallLog = Join-Path $logs 'uninstall.log'
 $silentFlags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 $pathBefore = $env:PATH
+$setupAttempted = $false
 
 try {
-    if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $shortcut)) {
-        throw 'Run the installer smoke check on an image without a pre-existing Pairplay installation.'
+    if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $installDir)) {
+        throw 'Run the installer smoke check in a profile without a pre-existing per-user Pairplay installation.'
     }
     $localInstaller = Join-Path $testRoot $installerFile.Name
     Copy-Item -LiteralPath $installerFile.FullName -Destination $localInstaller
 
     # The installed programs can only resolve binaries from their own package or Windows.
     $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
-    $setupFlags = $silentFlags + @('/SP-', '/NOCANCEL', '/MERGETASKS=!virtualdisplay', '/RESTARTEXITCODE=3010', "/DIR=`"$installDir`"")
+    $setupFlags = $silentFlags + @('/SP-', '/NOCANCEL', '/LANG=english', '/RESTARTEXITCODE=3010')
     $consentLog = Join-Path $logs 'setup-without-consent.log'
     $withoutConsent = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
         $setupFlags + @("/LOG=`"$consentLog`""))
@@ -62,12 +75,10 @@ try {
         throw 'Silent setup without WebView2 consent did not stop before installing Pairplay.'
     }
 
+    $setupAttempted = $true
     $install = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
         $setupFlags + @('/ACCEPTWEBVIEW2TERMS', "/LOG=`"$setupLog`""))
     if ($install.ExitCode) { throw "Pairplay Setup failed ($($install.ExitCode)). See $setupLog." }
-    if (-not (Select-String -LiteralPath $setupLog -SimpleMatch 'The optional Virtual Display Driver task was skipped.' -Quiet)) {
-        throw 'The install log did not confirm the driver task was skipped.'
-    }
     $reinstallLog = Join-Path $logs 'reinstall.log'
     $reinstall = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
         $setupFlags + @('/ACCEPTWEBVIEW2TERMS', "/LOG=`"$reinstallLog`""))
@@ -86,23 +97,30 @@ try {
     foreach ($file in @($AppExecutable, "$AppExecutable.build.json", 'LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.md', 'AUDIO-NOTICES.txt', 'NATIVE-SOURCE-NOTICES.txt')) {
         Assert-SameFile (Join-Path $app $file) (Join-Path $installDir $file)
     }
-    $root = Split-Path -Parent $PSScriptRoot
+    $root = (Resolve-Path -LiteralPath $ProjectRoot).Path
     Assert-SameFile (Join-Path $root 'LICENSE') (Join-Path $installDir 'licenses\Pairplay-GPL-3.0.txt')
     Assert-SameFile (Join-Path $root 'NOTICE') (Join-Path $installDir 'PAIRPLAY-NOTICE.txt')
+    $projectDocs = Join-Path $installDir 'docs\Pairplay'
+    foreach ($document in @('README.md', 'README.ru.md', 'CHANGELOG.md', 'CHANGELOG.ru.md', 'NOTICE', 'NOTICE.ru.md', 'LICENSE')) {
+        Assert-SameFile (Join-Path $root $document) (Join-Path $projectDocs $document)
+    }
+    Assert-SameTree (Join-Path $root 'docs') (Join-Path $projectDocs 'docs')
     Assert-SameTree (Join-Path $app 'sender') (Join-Path $installDir 'sender')
     Assert-SameTree $licenses (Join-Path $installDir 'licenses')
     $installedLicenses = Join-Path $installDir 'licenses'
     $agreement = Get-Content -LiteralPath (Join-Path $installedLicenses 'Microsoft-WebView2-Agreement.txt') -Raw
     if ($agreement -notmatch 'SmartScreen collects and sends end-user information' -or
-        $agreement -notmatch 'MICROSOFT SOFTWARE LICENSE TERMS' -or
-        -not (Test-Path -LiteralPath (Join-Path $installedLicenses 'Virtual-Display-Driver-LICENSE.txt') -PathType Leaf)) {
-        throw 'Missing Microsoft WebView2 or Virtual Display Driver terms.'
+        $agreement -notmatch 'MICROSOFT SOFTWARE LICENSE TERMS') {
+        throw 'Missing Microsoft WebView2 terms.'
+    }
+    if (Get-ChildItem -LiteralPath $installDir -Recurse -File | Where-Object Name -Match 'MttVDD|Install-VirtualDisplay|Virtual-Display-Driver-LICENSE') {
+        throw 'Unexpected virtual driver payload in the application.'
     }
     if (-not (Select-String -LiteralPath (Join-Path $installDir 'SOURCE.txt') -SimpleMatch "/releases/tag/v$Version" -Quiet)) {
         throw 'Setup did not include the matching source download location.'
     }
     $inputs = Get-Content -LiteralPath (Join-Path $installDir 'installer-inputs.json') -Raw | ConvertFrom-Json
-    if ($inputs.version -ne $Version -or $inputs.webView2.kind -ne 'Evergreen Standalone x64' -or
+    if ($inputs.version -ne $Version -or $inputs.installScope -ne 'currentUser' -or $inputs.webView2.kind -ne 'Evergreen Standalone x64' -or
         -not $inputs.webView2.installerVersion -or
         $inputs.webView2.sha256 -notmatch '^[0-9a-f]{64}$' -or
         $inputs.webView2.endUserTermsSha256 -ne (Get-FileHash -LiteralPath (Join-Path $installedLicenses 'Microsoft-WebView2-End-User-Terms.html')).Hash -or
@@ -118,7 +136,7 @@ try {
     & $lifecycle -Executable $installedExe -TestDirectory (Join-Path $testRoot 'profile') -Cycles 1
 } finally {
     $env:PATH = $pathBefore
-    if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
+    if ($setupAttempted -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
         $uninstall = Start-Process -FilePath $uninstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
             $silentFlags + @("/LOG=`"$uninstallLog`""))
         if ($uninstall.ExitCode) { throw "Pairplay uninstall failed ($($uninstall.ExitCode)). See $uninstallLog." }
@@ -126,7 +144,16 @@ try {
             throw 'The uninstaller left an application directory, uninstall entry, or Start menu shortcut.'
         }
     }
-    Remove-Item -LiteralPath $testRoot -Recurse -Force
+    $resolvedTemp = (Resolve-Path -LiteralPath $temp).Path.TrimEnd('\') + '\'
+    $resolvedTestRoot = (Resolve-Path -LiteralPath $testRoot).Path
+    if ($resolvedTestRoot.StartsWith($resolvedTemp, [StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $resolvedTestRoot -Recurse -Force
+    }
 }
 
-Write-Host 'PASS: consent guard, one-file setup and reinstall, packaged licenses, installed sender and GUI, and uninstall.'
+$machineVersionAfter = Get-ItemPropertyValue -LiteralPath $machineKey -Name DisplayVersion -ErrorAction SilentlyContinue
+$machineLinkHashAfter = if (Test-Path -LiteralPath $machineShortcut) { (Get-FileHash -LiteralPath $machineShortcut).Hash }
+if ($machineVersionAfter -ne $machineVersion -or $machineLinkHashAfter -ne $machineLinkHash) {
+    throw 'Setup modified a machine-wide Pairplay registration or shortcut.'
+}
+Write-Host 'PASS: non-elevated consent, per-user install/reinstall and uninstall, packaged licenses, and installed sender and GUI.'

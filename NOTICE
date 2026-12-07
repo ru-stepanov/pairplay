@@ -1,13 +1,9 @@
-Pairplay modifications, 2026-12-04 through 2026-12-05: explicit DXGI monitor-interface
-selection, monitor-loss checks, sender CLI/protocol display enumeration and
-self-check, GUI display selection, offline Windows setup and release recipes.
-New Pairplay code is GPL-3.0-or-later. MirrorMe's source retains its MIT grant;
-WinPlay retains GPL-3.0-or-later and its original third-party notices.
-The patch records the modified files, and upstream-lock.json pins source revisions.
-The offline installer includes the separately licensed MIT Virtual Display Driver
-26.12.2 as an optional, unchecked installation task. Its signed binary package,
-corresponding source and license are identified in upstream-lock.json and the
-release assets. Existing driver installations are preserved.
-The installer also includes Microsoft WebView2 Evergreen Standalone x64 under
-Microsoft's separate terms, supplied in the installed licenses directory.
-Shared WebView2 and driver installations remain after Pairplay is uninstalled.
+English · [Русский](NOTICE.ru.md)
+
+Pairplay source and modifications are GPL-3.0-or-later. The application is based on pinned MirrorMe sources; the upstream app's own source is MIT, but its native AirPlay receiver and linked components carry separate licenses, including GPL/LGPL obligations. The integrated WinPlay sender is GPL-3.0-or-later and retains upstream third-party notices. Preserve the exact corresponding sources, modifications, build inputs, instructions and notices for all distributed components.
+
+The published v0.1.0-alpha.1 Windows installer includes the full app/GUI, receiver, sender, Microsoft WebView2 Evergreen Standalone Runtime and an optional signed Virtual Display Driver 26.12.2 installation task. Its driver package is separately licensed MIT; its source and license are included with the published source inventory. The installer is administrator-based and unsigned. Do not describe alpha.1 as a per-user install.
+
+The v0.1.0-alpha.2 release profile is per-user and does not request elevation or install/modify a display driver. It uses only an already configured Windows extended display. Keep the GUI/receiver/sender and WebView2 license/source notices with the installer and source kit. WebView2 per-user setup, when needed, must not elevate; independent Microsoft machine-level updater activity is outside Pairplay. Existing firewall or multicast policy may still block networking. Pairplay does not alter firewall or security settings.
+
+Exact revisions, package hashes, and component obligations are listed in [docs/PROVENANCE.md](docs/PROVENANCE.md). Published assets and limitations are documented in [docs/STATUS.md](docs/STATUS.md). The alpha.2 workflow and required source/installer assets are described in [docs/RELEASE.md](docs/RELEASE.md). Release records must match the exact tag and binaries; successful CI is not physical-device acceptance.

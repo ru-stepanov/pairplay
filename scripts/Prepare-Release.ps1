@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$')]
-    [string]$ReleaseVersion = '0.1.0-alpha.1'
+    [string]$ReleaseVersion = '0.1.0-alpha.2'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest

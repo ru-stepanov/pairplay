@@ -4,10 +4,9 @@ on:
     inputs:
       version:
         description: Pairplay version for the test build
-        default: 0.1.0-alpha.1
+        default: 0.1.0-alpha.2
         type: string
   push:
-    branches: [codex/offline-installer]
     tags: ['v[0-9]*']
 permissions:
   contents: read
@@ -35,11 +34,11 @@ jobs:
         env:
           DISPATCH_VERSION: ${{ inputs.version }}
         run: |
-          $version = '0.1.0-alpha.1'
+          $version = '0.1.0-alpha.2'
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
           elseif ($env:DISPATCH_VERSION) { $version = $env:DISPATCH_VERSION }
           if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$') {
-            throw 'Use a Pairplay version such as 0.1.0-alpha.1.'
+            throw 'Use a Pairplay version such as 0.1.0-alpha.2.'
           }
           ./tests/Test-ReleasePreparation.ps1
           ./scripts/Prepare-Release.ps1 -ReleaseVersion $version
@@ -95,7 +94,7 @@ jobs:
       - name: Verify installed payload, app startup and uninstall
         working-directory: .
         run: |
-          ./scripts/Test-Installer.ps1 -Installer "build/release/Pairplay-Setup-x64-$env:PAIRPLAY_VERSION.exe" -AppDirectory build/release-app/build/bin -AppExecutable MirrorMe.exe -LicenseDirectory "build/release-app/build/licenses/$env:PAIRPLAY_APP_VERSION" -LifecycleScript build/release-app/scripts/test-app-lifecycle.ps1 -LogDirectory "$env:RUNNER_TEMP/pairplay-installer-logs" -Version $env:PAIRPLAY_VERSION
+          ./tests/Test-InstallerAsUser.ps1 -Installer "build/release/Pairplay-Setup-x64-$env:PAIRPLAY_VERSION.exe" -AppDirectory build/release-app/build/bin -AppExecutable MirrorMe.exe -LicenseDirectory "build/release-app/build/licenses/$env:PAIRPLAY_APP_VERSION" -LifecycleScript build/release-app/scripts/test-app-lifecycle.ps1 -LogDirectory "$env:RUNNER_TEMP/pairplay-installer-logs" -Version $env:PAIRPLAY_VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -117,12 +116,15 @@ jobs:
             applicationCommit = $appCommit
             upstreamCommit = (Get-Content upstream-lock.json -Raw | ConvertFrom-Json).mirrorMe.commit
             installerSmokePassed = $true
+            standardUserInstallerSmokePassed = $true
+            installScope = 'currentUser'
             cleanWindowsOfflineTested = $false
-            driverInstallTested = $false
+            driverBundled = $false
             hardwareVerified = $false
           } | ConvertTo-Json | Set-Content build/release/build-record.json
           Copy-Item build/release-app/build/bin/*.build.json build/release -ErrorAction Stop
           Copy-Item build/release-app/build/bin/sender/sender.build.json build/release/sender.build.json
+          Copy-Item docs/RELEASE-NOTES.md build/release/RELEASE-NOTES.md
           $checksums = Get-ChildItem build/release -File | Where-Object Name -ne SHA256SUMS.txt | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
           Set-Content -LiteralPath build/release/SHA256SUMS.txt -Value (($checksums -join "`n") + "`n") -NoNewline -Encoding utf8
       - name: Scan release inputs for credentials
@@ -168,8 +170,7 @@ jobs:
             release_flags=()
             if [[ "$version" == *-* ]]; then release_flags+=(--prerelease); fi
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "Pairplay $version" "${release_flags[@]}" --notes \
-              'Experimental Windows 11 22H2+ x64 installer with bundled WebView2, self-contained sender, native receiver and optional signed virtual display driver; matching source and SHA-256 checksums are attached. GitHub-hosted Windows Server CI checked installation, reinstall, app startup and uninstall. Clean Windows 11 installation without internet, physical AirPlay playback and virtual display driver acceptance have not been verified. Media Foundation is required; unprovisioned N/KN editions are unsupported. The Pairplay installer itself is unsigned. Shared WebView2 and driver installations are retained on uninstall.'
+              --title "Pairplay $version" "${release_flags[@]}" --notes-file RELEASE-NOTES.md
             gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$release_info"
           fi
           release_state=$(jq -r '.isDraft' "$release_info")

@@ -1,26 +1,37 @@
-# Windows x64 alpha release
+# Windows x64 alpha releases
 
-`v0.1.0-alpha.1` is an **experimental alpha**. The tagged workflow publishes binaries only after reviewing and verifying the candidate, matching source, notices and automated test results together. Full acceptance and a stable release require the separate manual checks below. An automated build is evidence of the checks it ran, not hardware acceptance.
+**Languages:** English | [Русский](RELEASE.ru.md)
 
-## Candidate and artifacts
+## v0.1.0-alpha.1 — published
 
-The intended candidate is an administrator-installed, offline-capable Windows 11 22H2+ x64 setup with Media Foundation containing the existing MirrorMe-based GUI and native receiver, the self-contained sender, Microsoft WebView2 Runtime offline installer and an optional signed Virtual Display Driver. The build machine needs network access to fetch build inputs; a supported, provisioned target machine should not need it for installation. Setup checks for required Media Foundation system DLLs and rejects systems where they are absent. Windows N/KN editions require the Media Feature Pack to be provisioned separately; its installation is not bundled or verified here. The driver is optional and requires its own acceptance. WebView2 and the driver are shared prerequisites and Pairplay uninstall leaves them installed.
+The published [alpha.1 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1) is an experimental administrator-installed Windows x64 package. It includes the full MirrorMe GUI/native receiver and sender, Microsoft WebView2 standalone runtime, and an optional signed Virtual Display Driver task. It may be used for review with that install model. Its exact CI and asset checks are in [STATUS.md](STATUS.md).
 
-Retain the setup executable; matching complete application/native and sender corresponding source and relinking materials; Pairplay repository source and patches; exact virtual-driver source and license; all applicable notices; build receipts; and SHA-256 hashes binding the assets. Record the exact WebView2 installer version, hash and redistribution terms. Confirm all artifacts belong to the same frozen commit. See [PROVENANCE.md](PROVENANCE.md) for the inventory and its limitations.
+Exact tagged artifacts included:
 
-For silent setup, review and accept the bundled Microsoft WebView2 Runtime license and supply `/ACCEPTWEBVIEW2TERMS`.
+- Installer: `Pairplay-Setup-x64-0.1.0-alpha.1.exe`
+- Matching source: `Pairplay-0.1.0-alpha.1-corresponding-source.zip`
+- Pairplay project recipes: `Pairplay-0.1.0-alpha.1-project-source.zip`
+- Checksums: `SHA256SUMS.txt`
 
-## Alpha publication gates
+The published installer SHA-256 is `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The full release page contains all nine assets and their recorded hashes.
 
-- A successful Windows release build of the frozen commit, including frontend, native receiver and sender tests, source verification and installer generation. Investigate any failed or skipped check and retain logs.
-- Inspect the installer and source packages against the inventory; verify hashes, licenses, redistribution rights, GPL/LGPL corresponding-source and relinking materials, and availability of matching source with the binary. Do not treat a development receipt as distribution approval.
-- Record all untested scenarios and known limitations in release notes. Verify the tag, source revision, version labels, asset names and hashes agree before publication.
+## v0.1.0-alpha.2 — per-user profile
 
-## Full acceptance and stable release gates
+The alpha.2 package is intended to install the full GUI, receiver and sender per user without elevation. It must not install or change a driver. Extended-display sending uses only an already configured Windows extended monitor; if there is none, this mode is unavailable until configured outside Pairplay. The installer and documentation are bilingual, while the GUI remains English.
 
-- On a clean supported Windows x64 machine with Media Foundation and networking disconnected, install and launch with no existing WebView2 runtime, and test the runtime-already-present case. Verify repair/reinstall, uninstall, restart handling, and that shared prerequisites remain. Record OS version and results.
-- In a separate controlled test, opt into the signed driver; record installation, error/restart handling, monitor creation, reinstall and uninstall behavior. Automated checks must not silently install drivers or change firewall/security policy.
-- Perform and record the physical device tests in [HARDWARE-TEST.md](HARDWARE-TEST.md), including rendered frames, explicit physical and virtual display selection, selected-display removal and network failure. Test Mac/iPhone receiver and reverse-direction use separately before claiming them.
-## Current evidence
+Alpha.2 can coexist with the earlier all-users alpha.1 installation. Its install/uninstall must not replace or remove alpha.1, a pre-existing driver, or machine-wide WebView2. WebView2 installation, if absent, must remain per-user; an independent machine-level Microsoft updater can manage a shared runtime. Pairplay must not change firewall, multicast, service or other security policy. Existing network policy can block discovery or inbound receiver connections.
 
-Windows run [47678923775](https://github.com/ru-stepanov/pairplay/actions/runs/47678923775) passed the full application build, native/audio tests, sender/capture/Go/70 frontend tests, source and license collection, installer generation, installed-app launch and uninstall, and artifact integrity/safety checks. The tagged workflow repeats these checks and additionally tests reinstall, verifies every uploaded draft asset against SHA-256, then publishes and checks public download availability. Clean offline Windows 11 installation and physical hardware acceptance remain pending. See [STATUS.md](STATUS.md).
+The versioned candidate page is [v0.1.0-alpha.2](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.2); the build/publish workflow is [Release build](https://github.com/ru-stepanov/pairplay/actions/workflows/release-build.yml). The workflow's publication gates are automated source/inventory checks, full GUI/receiver/sender build and tests, corresponding-source/notices collection, installer build and install/startup/uninstall smoke checks, build receipts/hashes, and tagged draft-asset verification before publication. The release assets use:
+
+- `Pairplay-Setup-x64-0.1.0-alpha.2.exe`
+- `Pairplay-0.1.0-alpha.2-corresponding-source.zip`
+- `Pairplay-0.1.0-alpha.2-project-source.zip`
+- `SHA256SUMS.txt` and per-component build records
+
+See the exact tagged workflow and asset checksums for the published outcome. The installer remains an experimental alpha; do not imply physical interoperability merely because these CI gates pass.
+
+## Open acceptance after publication
+
+Physical Mac/iPhone rendering, virtual-display capture on an already configured monitor, monitor unplug, discovery and inbound receiver behavior under managed firewall/multicast policy, clean offline install, and a missing-WebView2 per-user install remain separate acceptance checks. They should be disclosed in release notes/build records, but they are not prerequisites for publishing an honestly labeled alpha once the automated release gates above pass. Follow [HARDWARE-TEST.md](HARDWARE-TEST.md) and update [STATUS.md](STATUS.md) with results.
+
+No release should request admin rights, install a new driver, alter network policy, or silently fall back to another display. If the per-user/no-driver smoke checks fail, do not publish alpha.2 under that description.

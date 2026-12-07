@@ -1,14 +1,29 @@
 # Changelog
 
+**Languages:** English | [Русский](CHANGELOG.ru.md)
+
 ## v0.1.0-alpha.1 — 2026-12-06
 
 ### Added
 
-- Experimental selected-display sender based on MirrorMe and WinPlay. An explicitly selected display is designed to stop capture if it disappears instead of falling back to the primary display.
-- Full application and Windows x64 installer with a bundled WebView2 Standalone Runtime and an optional signed virtual-display driver.
-- Source, notice and release-verification procedures for the application, receiver, sender and installer prerequisites.
+- Experimental selected-display sender based on MirrorMe and WinPlay; explicit selection is designed to stop if the selected display disappears instead of falling back to primary.
+- Full MirrorMe-based GUI/native receiver and sender in the Windows x64 installer.
+- Microsoft WebView2 Standalone Runtime and an optional signed Virtual Display Driver installation task.
+- Matching source, notices, build receipts, SHA-256 checksums and tagged release verification.
 
-### Limitations
+### Known limits
 
-- Windows 11 22H2+ x64 with Media Foundation is required; N/KN editions need the Media Feature Pack provisioned separately. Windows Server CI verified the full build, installation, app startup and uninstall. Clean offline Windows 11 installation, physical Mac/iPhone playback, virtual-display capture, unplug behavior and reverse-direction modes remain unverified. Pairplay's installer is unsigned.
-- The sender prototype sends SDR video at 30 fps without audio. Successful network writes alone do not establish rendered playback.
+- Alpha.1 setup requests administrator privileges and can install the optional driver. It is not the per-user/no-driver profile described for alpha.2.
+- Supported target is Windows 11 22H2+ x64 with Media Foundation. Unprovisioned N/KN editions need the Media Feature Pack separately.
+- Sender sends SDR video at 30 fps without audio. Physical Mac/iPhone rendering, virtual-display capture, unplug behavior and receiver-direction interoperability were not tested.
+- Clean offline Windows installation remains untested. The Pairplay installer is unsigned.
+
+## v0.1.0-alpha.2 — per-user/no-driver release profile
+
+- Install the full GUI, native receiver and sender per user without elevation; keep the English GUI and provide bilingual installer/documentation.
+- Do not install or modify a display driver. Use only a virtual/extended display already configured in Windows.
+- Preserve a pre-existing all-users alpha.1 install, existing display driver and machine-wide WebView2.
+- Do not change firewall or other network/security policy. Existing policy can block discovery and inbound receiver access.
+- Physical-device rendering and clean offline/missing-WebView2 checks remain disclosed acceptance work, separate from automated alpha publication gates.
+
+See [release checks and exact assets](docs/RELEASE.md) and [recorded status](docs/STATUS.md).

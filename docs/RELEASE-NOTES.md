@@ -1,0 +1,19 @@
+# English
+
+One Windows x64 EXE, installed for the current user without administrator rights or UAC elevation. Run Setup normally. Pairplay installs in `%LOCALAPPDATA%\Programs\Pairplay`, creates a personal Start menu shortcut, and bundles the full Microsoft WebView2 Runtime installer plus the self-contained sender and native receiver. WebView2 is installed without elevation when absent. Windows 11 22H2+ x64 with Media Foundation is required.
+
+This version includes the coauthor's offline packaging, source integrity, installation/reinstallation and uninstall checks. Publication is gated on the full Windows build and installer tests under a real standard user account. Source archives, licenses, build records and SHA-256 checksums accompany the EXE.
+
+No display driver is bundled or installed. Mirroring uses an existing display. Windows desktop extension requires an already available second physical or virtual display. Creating a new virtual monitor still requires a system driver installed separately by an administrator. Pairplay does not change firewall or security policy; existing network restrictions may block discovery or receiving.
+
+Experimental alpha: the installer itself is unsigned. Clean Windows 11 offline/missing-WebView2 installation and physical Mac/iPhone playback have not been accepted on hardware. Successful sender writes do not prove rendered playback. Sender video is SDR, 30 fps, without audio. WebView2 is shared by applications and is retained on uninstall.
+
+# Русский
+
+Один EXE для Windows x64: установка только для текущего пользователя, без прав администратора и запроса UAC. Запускайте установщик обычным способом. Программа устанавливается в `%LOCALAPPDATA%\Programs\Pairplay` и создаёт личный ярлык в меню «Пуск». Включены полный установщик Microsoft WebView2 Runtime, автономный отправитель и нативный приёмник. При отсутствии WebView2 он устанавливается без повышения прав. Требуется Windows 11 22H2+ x64 с Media Foundation.
+
+Включены правки соавтора: автономная упаковка, проверка целостности исходников, установка, переустановка и удаление. Публикация выполняется только после полной Windows-сборки и проверок установки из настоящей стандартной учётной записи. Вместе с EXE опубликованы исходники, лицензии, сведения о сборке и контрольные суммы SHA-256.
+
+Драйвер дисплея не включён и не устанавливается. Дублирование использует существующий экран. Расширение рабочего стола Windows требует уже доступного второго физического или виртуального экрана. Для создания нового виртуального монитора нужен системный драйвер, отдельно установленный администратором. Pairplay не меняет брандмауэр или политики безопасности: ограничения сети могут блокировать поиск устройств и приём.
+
+Экспериментальная alpha: сам установщик не подписан. Установка на чистой Windows 11 без интернета/без WebView2 и воспроизведение на физических Mac/iPhone ещё не прошли аппаратную приёмку. Успешная отправка пакетов не доказывает отображение изображения. Отправитель передаёт SDR-видео, 30 кадров/с, без звука. Общая среда WebView2 сохраняется после удаления Pairplay.

@@ -1,42 +1,33 @@
-# Verified status — 2026-12-06
+# Recorded status — 2026-12-06
 
-Pairplay is an experimental alpha, not a hardware-accepted bidirectional product.
+**Languages:** English | [Русский](STATUS.ru.md)
 
-## Published alpha
+This records the published alpha.1 and Windows CI evidence available on 2026-12-06. It is not a new verification run. The alpha.2 profile is a per-user install with no elevation, no driver installation, and use of an already configured extended display. Its dedicated installer checks and hardware evidence are tracked separately from alpha.1.
 
-[v0.1.0-alpha.1](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1) was published from commit `14b594effaca2926f58e542756a0f887d098eb29`. [Tagged Windows build and publication run 47680402380](https://github.com/ru-stepanov/pairplay/actions/runs/47680402380) passed both jobs. It verified installation, reinstall, installed GUI/sender startup, uninstall, all source/license gates, draft asset redownloads and SHA-256, and public asset availability.
+## Published alpha.1
 
-The EXE is `Pairplay-Setup-x64-0.1.0-alpha.1.exe` (338950244 bytes), SHA-256 `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. An independent public download check returned HTTP 200, and every one of the nine entries in `SHA256SUMS.txt` matched GitHub's uploaded-asset SHA-256 digest. The release includes matching corresponding source, project recipes, driver source, licenses in the installer, and build receipts. The public build record explicitly sets `cleanWindowsOfflineTested=false`, `driverInstallTested=false`, and `hardwareVerified=false`.
+[v0.1.0-alpha.1](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1) was published from commit `14b594effaca2926f58e542756a0f887d098eb29`. Tagged run [47680402380](https://github.com/ru-stepanov/pairplay/actions/runs/47680402380) passed its publication jobs. It verified the admin-based installer, source and license gates, install/reinstall, GUI/sender startup, uninstall, draft-asset download, SHA-256 integrity and public asset availability.
 
-## Windows packaging and CI
+The published installer, `Pairplay-Setup-x64-0.1.0-alpha.1.exe`, was 338,950,244 bytes with SHA-256 `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The release page had nine assets; the recorded independent public-download check returned HTTP 200 and all nine advertised hashes matched GitHub asset digests. The build record sets `cleanWindowsOfflineTested=false`, `driverInstallTested=false`, and `hardwareVerified=false`. Alpha.1 requests administrator privileges and contains an optional driver installation task; this is historical alpha.1 behavior.
 
-[Windows run 47678923775](https://github.com/ru-stepanov/pairplay/actions/runs/47678923775), commit `e370be0`, completed successfully on GitHub-hosted Windows Server 2025:
+## Windows packaging and tests
 
-- Full existing MirrorMe-based GUI, native AirPlay receiver and self-contained x64 sender built from pinned sources and Pairplay patches.
-- Seven native tests, native receiver process/protocol tests, audio decoder tests and Windows-only DLL import checks passed.
-- Sender process tests, four WinPlay capture regressions, Go tests and 70 frontend tests passed.
-- Two GUI/receiver launch-and-quit cycles passed without orphan processes.
-- Complete application/native/sender source and license collection passed, with inventories and source/build identities checked.
-- One EXE installer compiled. Silent setup without WebView2 terms acceptance was rejected. Installation with acceptance, byte-for-byte payload/license checks, sender self-check, installed GUI startup and uninstall passed. No driver was installed and no firewall/security policy was changed.
-- Seven source-artifact regression tests passed. The source kit inventory/hash checks and the scan of all other release inputs passed.
+Windows run [47678923775](https://github.com/ru-stepanov/pairplay/actions/runs/47678923775), commit `e370be0`, passed on GitHub-hosted Windows Server 2025. It built the full MirrorMe-based GUI/native receiver and self-contained x64 sender from pinned sources and patches. Seven native tests, receiver process/protocol tests, audio decoder tests, Windows DLL import checks, sender process tests, four WinPlay capture regressions, Go tests and 70 frontend tests passed. Two GUI/receiver launch-and-quit cycles passed without orphan processes.
 
-The release workflow repeats these gates for the tag, additionally tests reinstall, uploads matching source and binaries to a draft, redownloads and verifies all SHA-256 checksums, then publishes and checks public asset availability. Consult the tagged run and release assets for that exact build's receipts; the branch run above is not a claim about an unbuilt tag.
+The run also verified complete app/native/sender source and license collection, installer generation, install with WebView2 terms acceptance, payload/license bytes, sender self-check, installed GUI startup, uninstall, source artifact tests, inventory and hashes. No driver was installed and no firewall/security policy was changed. The tagged workflow repeated release checks, tested reinstall, redownloaded and verified draft assets, then published them. These checks are packaging/CI evidence, not physical interoperability.
 
-Local source-preparation tests, PowerShell syntax checks, GitHub Actions validation, the frontend build and 70 frontend tests also passed. Sequential frontend execution avoids upstream test-server port collisions. Source preparation retains three historical patch whitespace warnings; both patches apply and verification passes.
+The record also documents a source-build fix after an earlier run failed because the audio import report was missing; the existing audio tests were run before source collection. Earlier frontend checks were made sequential to avoid upstream test-server port collisions. Historical patch whitespace warnings remained; patch application and verification passed.
 
-Earlier full run [47562127467](https://github.com/ru-stepanov/pairplay/actions/runs/47562127467) passed the application build and tests but stopped because source collection required an audio import report not yet generated by the workflow. Running the existing audio tests before collection fixed that omission. The older composite action's wrong working directory was fixed separately.
+## Field and installation evidence still missing
 
-## Limits and remaining acceptance
+No physical Mac/iPhone test, rendered AirPlay frame, virtual-display capture, display-unplug test, or receiver-direction hardware acceptance has been performed. The sender prototype transmits SDR video at 30 fps without audio. Successful network writes do not establish rendered playback.
 
-- This CI image has preinstalled development tools and a WebView2 runtime. It is not a clean Windows 11 offline-install test. The package includes the full signed x64 WebView2 Standalone installer, but the missing-runtime, disconnected-machine and reboot paths still require separate acceptance.
-- Supported target: Windows 11 22H2+ x64 with Media Foundation. Setup checks for its system DLLs. Unprovisioned N/KN editions are unsupported; their Media Feature Pack is not bundled.
-- The driver is optional and unchecked. Its package/source hashes and catalog signer are checked, but actual installation, virtual-monitor creation, capture and removal were not tested. Shared WebView2 and driver installations remain after Pairplay uninstall.
-- Pairplay's EXE installer is unsigned; bundled Microsoft and driver signatures are independently verified during the build.
-- No physical Mac/iPhone test, rendered AirPlay frames, display-unplug acceptance or reverse-direction hardware acceptance has been performed. The sender prototype sends SDR video at 30 fps without audio. Successful network writes do not prove rendered playback.
-- Historical sender-only local discovery failed because no interface accepted the mDNS multicast join; independent Windows CI discovery tests passed. Physical LAN acceptance remains necessary.
+A clean, disconnected Windows 11 installation without an existing WebView2 runtime is untested. The WebView2 runtime was present on CI. The optional driver package and catalog signatures were checked, but driver installation, virtual monitor creation/capture/removal were not exercised. The alpha.1 installer is unsigned; bundled Microsoft and driver signatures are independently checked.
 
-Follow [HARDWARE-TEST.md](HARDWARE-TEST.md) and [RELEASE.md](RELEASE.md) before full acceptance or a stable release. Do not weaken firewall policy to make a test pass.
+Historical local discovery failed when the local interface rejected mDNS multicast; independent Windows CI discovery passed. Enterprise firewall/inbound/multicast behavior remains untested. Pairplay must not change firewall rules or request elevation to bypass such policy.
 
-## Model routing
+## v0.1.0-alpha.2 — per-user profile
 
-Actual Astra architecture/source/license review, Sol installer/CI implementation, Luna mechanical checks and Terra documentation were used. The root chat's model could not be switched to Astra. Root integrated, checked, committed and pushed the changes.
+The alpha.2 profile is separate from alpha.1. Its GUI, receiver and sender install per user without elevation; it does not install or modify a display driver; virtual-display selection uses only a monitor already configured in Windows. WebView2 setup remains per-user. Its dedicated run and hardware evidence should be added here when available.
+
+See [release gates](RELEASE.md) and [hardware plan](HARDWARE-TEST.md). Do not describe alpha.1 as no-admin or claim hardware acceptance for either version.

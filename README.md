@@ -1,20 +1,31 @@
 # Pairplay
 
-Pairplay is an experimental Windows AirPlay application based on the pinned MirrorMe project. The intended Windows x64 alpha combines its existing receiver and GUI with a sender that can explicitly select a physical or virtual display. It is intended to work with the native macOS AirPlay Receiver, without a Mac companion app.
+English · [Русский](README.ru.md)
 
-**Experimental alpha:** [Windows x64 downloads and SHA-256 checksums](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1). Windows packaging CI has passed full application/source verification, installation, startup and uninstall. Tagged releases repeat these checks before publishing the installer together with its matching source. Clean Windows 11 installation without internet and physical Mac, iPhone, virtual-display and rendered-frame acceptance remain unverified. See [status](docs/STATUS.md).
+Pairplay sends a Windows display to the built-in AirPlay Receiver on a Mac. It also lets a Windows PC receive AirPlay from an iPhone, iPad or Mac. The app uses MirrorMe's tray interface and supports explicit display selection. Physical-device compatibility is still under test. [Verification status](docs/STATUS.md)
 
-## Windows installer
+## Install on Windows
 
-The installer targets Windows 11 22H2 or later, x64, with Media Foundation, and requests administrator privileges. Standard non-N/KN editions provide it; N/KN installations must have the required Media Feature Pack provisioned separately. Setup rejects systems missing the required media components. It is designed to carry the application, sender, Microsoft WebView2 Runtime installer, notices, and an optional signed Virtual Display Driver package so that installation does not require a network download. Building it does require downloading pinned build inputs. Its offline behavior remains to be verified on a clean Windows machine. For silent installation, review and accept the bundled Microsoft WebView2 Runtime license and pass `/ACCEPTWEBVIEW2TERMS`.
+1. Download **Pairplay-Setup-x64-0.1.0-alpha.2.exe** and check its SHA-256 against the published checksums. [Alpha.2 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.2)
+2. Open the installer normally from your Windows account. Choose English or Russian and review the WebView2 terms. Setup installs Pairplay under `%LOCALAPPDATA%\Programs\Pairplay` without administrator rights. It includes Microsoft's signed, offline WebView2 x64 runtime installer for systems that need it.
+3. Open **Pairplay** from your Start menu. The application window uses MirrorMe's English controls. You can uninstall Pairplay from **Settings → Apps → Installed apps** in the same Windows account.
 
-Select the optional driver only if you want to try an extended Windows desktop. In Windows display settings, enable an extended monitor and select that display in Pairplay before starting capture. Driver installation can require a restart. Setup reports a driver failure separately; Pairplay may already be installed. Uninstalling Pairplay leaves shared WebView2 and the virtual display driver in place; manage those separately in Windows because other applications may use them.
+Use Windows 11 x64, version 22H2 or later, with Media Foundation available. Windows N editions need the Media Feature Pack supplied by Windows. The Pairplay installer is unsigned, and Windows may show an unknown-publisher warning. Alpha.1 was an all-users install. Alpha.2 can coexist with it and leaves the earlier app and any existing display driver in place.
 
-On the Mac, enable AirPlay Receiver and use the same IPv4 LAN. Display sharing exposes the entire selected screen, including notifications. Explicit selection is designed to stop if the chosen display disappears, rather than switch to the primary display. This behavior and actual virtual-display compatibility still need hardware acceptance. Do not disable firewall protections to make discovery work.
+## Share a Windows display with a Mac
 
-## Sender prototype
+1. Connect the PC and Mac to the same IPv4 LAN. On the Mac, enable **AirPlay Receiver** and allow the Windows computer to connect.
+2. Open **Cast this PC** in Pairplay. Choose the Mac, select a screen in **Display to share**, then click **Start casting**. Enter the code from the receiver if prompted.
+3. To show a separate desktop on the Mac, select an existing second Windows display configured as **Extend these displays**. This can be a physical monitor or a virtual monitor already set up on the PC. Pairplay installs no display driver. With one active screen, it can mirror that screen.
+4. Click **Stop casting** to end the session. Everything visible on the selected screen, including notifications, is shared. The sender currently provides SDR video at 30 fps without desktop audio.
 
-For development, Windows 11 22H2+, x64, Git, Node 24 and .NET SDK 8.0.426 are required; the first build downloads locked dependencies.
+## Receive AirPlay on Windows
+
+Open the receiver in the Pairplay tray app and check its advertised PC name. On the Apple device, open **Screen Mirroring** and select that name. Discovery uses multicast DNS. Existing firewall or network policies may block discovery or inbound connections.
+
+## Build and verification
+
+For the sender prototype, install Git, Node.js 24 and .NET SDK 8.0.426. Run from PowerShell:
 
 ```powershell
 git clone --recurse-submodules https://github.com/ru-stepanov/pairplay.git
@@ -23,14 +34,6 @@ cd pairplay
 ./scripts/Test-Prototype.ps1
 ```
 
-The sender is built under `build/mirror-me/build/bin/sender`. Keep the directory together. The prototype sends SDR video at 30 fps without audio. See [hardware test](docs/HARDWARE-TEST.md) for the acceptance procedure. Discovery alone does not start capture; successful sender network writes do not prove that the Mac rendered frames.
+The full release builds the GUI, receiver, sender and installer. Its checks exercise per-user installation, reinstall and removal. Rendering on a physical AirPlay receiver requires a separate device test. [Release process](docs/RELEASE.md) · [Hardware checklist](docs/HARDWARE-TEST.md) · [Architecture](docs/ARCHITECTURE.md)
 
-## Further information
-
-- [Release preparation and acceptance](docs/RELEASE.md)
-- [Actual checks and blockers](docs/STATUS.md)
-- [Source and redistribution inventory](docs/PROVENANCE.md)
-- [Changelog](CHANGELOG.md)
-- [Pinned upstream versions](upstream-lock.json)
-
-Pairplay's new source is GPL-3.0-or-later; inherited components retain their own licenses. The combined native receiver has GPL dependencies, and the separate WinPlay-based sender is GPL-3.0-or-later. Full notices and matching corresponding source must accompany a distribution; see [provenance](docs/PROVENANCE.md).
+Pairplay's integration is licensed under GPL-3.0-or-later. Upstream components retain their own licenses. [Changes](CHANGELOG.md) · [Notice](NOTICE) · [Component provenance](docs/PROVENANCE.md)
