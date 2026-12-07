@@ -1,0 +1,49 @@
+diff --git a/app.go b/app.go
+index fed8850..cd55e80 100644
+--- a/app.go
++++ b/app.go
+@@ -129,6 +129,10 @@ func shouldStartReceiverOnLaunch(config Config) bool {
+ 	return config.AutoStartMirroring
+ }
+ 
++func (a *App) domReady(ctx context.Context) {
++	a.logEvent("ui_ready", a.GetStatus())
++}
++
+ // shutdown is a Wails OnShutdown hook.
+ func (a *App) shutdown(ctx context.Context) {
+ 	if a.sender != nil {
+diff --git a/main.go b/main.go
+index 854d04a..1c89e2a 100644
+--- a/main.go
++++ b/main.go
+@@ -49,6 +49,7 @@ func main() {
+ 		AssetServer: &assetserver.Options{
+ 			Assets: assets,
+ 		},
++		OnDomReady: app.domReady,
+ 		OnStartup:  app.startup,
+ 		OnShutdown: app.shutdown,
+ 		Bind: []interface{}{
+diff --git a/scripts/test-app-lifecycle.ps1 b/scripts/test-app-lifecycle.ps1
+index d579584..4f3da59 100644
+--- a/scripts/test-app-lifecycle.ps1
++++ b/scripts/test-app-lifecycle.ps1
+@@ -65,7 +65,16 @@ for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
+             Start-Sleep -Milliseconds 100
+         } while ([DateTime]::UtcNow -lt $deadline)
+         if ($tray -eq [IntPtr]::Zero) { throw 'App did not create its tray window.' }
+-        Start-Sleep -Seconds 3
++        # The tray is created before WebView2 finishes its first-user initialization.
++        $readyLog = Join-Path $settingsDirectory 'logs\verbose.jsonl'
++        $deadline = [DateTime]::UtcNow.AddSeconds(60)
++        do {
++            if ($app.HasExited) { throw "App exited before UI readiness: $($app.ExitCode)" }
++            $ready = (Test-Path $readyLog) -and (Select-String -LiteralPath $readyLog -SimpleMatch '"event":"ui_ready"' -Quiet)
++            if ($ready) { break }
++            Start-Sleep -Milliseconds 100
++        } while ([DateTime]::UtcNow -lt $deadline)
++        if (-not $ready) { throw 'The application UI did not finish loading.' }
+         $workers = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" |
+             Where-Object { $_.ExecutablePath -eq $Executable -and $_.CommandLine -match '--receiver-worker' })
+         if ($cycle -gt 1 -and $workers.Count -ne 1) { throw 'App did not start exactly one receiver worker.' }

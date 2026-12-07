@@ -134,6 +134,16 @@ try {
         throw 'The installed, self-contained AirPlay sender failed its display-selection self-check.'
     }
     & $lifecycle -Executable $installedExe -TestDirectory (Join-Path $testRoot 'profile') -Cycles 1
+} catch {
+    $failure = $_
+    try {
+        $diagnostics = Join-Path $logs 'lifecycle-diagnostics.log'
+        Get-ChildItem -LiteralPath $testRoot -Recurse -File -Filter '*.jsonl' | ForEach-Object {
+            "File: $($_.FullName)" | Add-Content -LiteralPath $diagnostics
+            Get-Content -LiteralPath $_.FullName | Add-Content -LiteralPath $diagnostics
+        }
+    } catch { Write-Warning 'Could not retain lifecycle diagnostics.' }
+    throw $failure
 } finally {
     $env:PATH = $pathBefore
     if ($setupAttempted -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
