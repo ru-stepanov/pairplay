@@ -1,3 +1,9 @@
+# Alpha.5 / Альфа.5
+
+English: Adds **Cast this PC** to the main window so the existing receiver list, local-IP lookup and display selector are accessible without the tray. Passed the full Windows/per-user release gates. This release does not fix reverse Mac-to-Windows discovery or reported jerky playback; current field checks fail discovery/resolution on the Mac and show hardware H.264 initialization failure with software fallback on Windows. See the latest [field status](https://github.com/ru-stepanov/pairplay/blob/main/docs/STATUS.md).
+
+Русский: Кнопка **«Трансляция с ПК»** добавлена в главное окно: список приёмников, поиск по IP и выбор дисплея доступны без трея. Полные проверки Windows и установки для пользователя прошли. Этот выпуск не исправляет обратное обнаружение Mac → Windows и рывки: текущая аппаратная проверка обнаружения/разрешения службы на Mac не проходит, а Windows переходит на программный H.264 после ошибки аппаратного кодировщика. См. [результаты проверок](https://github.com/ru-stepanov/pairplay/blob/main/docs/STATUS.ru.md).
+
 # English
 
 Alpha.4 adds local IPv4 receiver discovery when multicast discovery cannot join a network interface, plus English/Russian app language selection. The installer language is the initial default; later app selection is saved.
