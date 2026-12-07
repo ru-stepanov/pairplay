@@ -1,8 +1,16 @@
 diff --git a/app.go b/app.go
-index fed8850..cd55e80 100644
+index fed8850..bcaca5e 100644
 --- a/app.go
 +++ b/app.go
-@@ -129,6 +129,10 @@ func shouldStartReceiverOnLaunch(config Config) bool {
+@@ -86,6 +86,7 @@ func (a *App) startup(ctx context.Context) {
+ 	a.tray.Quit = a.Quit
+ 	a.tray.MenuState = a.trayMenuState
+ 	if err := a.tray.Start(); err != nil {
++		a.logEvent("tray_unavailable", a.GetStatus())
+ 		// Non-fatal: MirrorMe still works from its main window without a
+ 		// tray icon, just less conveniently.
+ 		a.mu.Lock()
+@@ -129,6 +130,10 @@ func shouldStartReceiverOnLaunch(config Config) bool {
  	return config.AutoStartMirroring
  }
  
@@ -66,3 +74,106 @@ index d579584..2df62f5 100644
          if ($app.ExitCode -ne 0) { throw "App exited with code $($app.ExitCode)." }
          foreach ($worker in $workers) {
              if (Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue) {
+diff --git a/tray_lifecycle_windows_test.go b/tray_lifecycle_windows_test.go
+new file mode 100644
+index 0000000..096667b
+--- /dev/null
++++ b/tray_lifecycle_windows_test.go
+@@ -0,0 +1,42 @@
++//go:build windows
++
++package main
++
++import (
++	"testing"
++	"time"
++)
++
++func TestTrayWindowHandlesQuitAndStopsOnItsThread(t *testing.T) {
++	tray := NewSystemTray()
++	quit := make(chan struct{})
++	tray.Quit = func() { close(quit) }
++	err := tray.Start()
++	defer tray.Stop()
++	tray.mu.RLock()
++	hwnd := tray.hwnd
++	tray.mu.RUnlock()
++	if hwnd == 0 {
++		t.Fatalf("tray control window was not created: %v", err)
++	}
++	if err != nil {
++		t.Logf("notification area unavailable; control commands must still work: %v", err)
++	}
++	if ok, _, messageErr := procTrayPostMessage.Call(uintptr(hwnd), trayWmCommand, cmdQuit, 0); ok == 0 {
++		t.Fatalf("post Quit: %v", messageErr)
++	}
++	select {
++	case <-quit:
++	case <-time.After(5 * time.Second):
++		t.Fatal("tray control window stopped processing commands")
++	}
++	tray.Stop()
++	deadline := time.Now().Add(5 * time.Second)
++	for time.Now().Before(deadline) {
++		if valid, _, _ := user32.NewProc("IsWindow").Call(uintptr(hwnd)); valid == 0 {
++			return
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	t.Fatal("tray window was not destroyed by its owning thread")
++}
+diff --git a/tray_windows.go b/tray_windows.go
+index 846d8ec..b7780da 100644
+--- a/tray_windows.go
++++ b/tray_windows.go
+@@ -51,6 +51,7 @@ type TrayMenuState struct {
+ 
+ const (
+ 	trayWmDestroy     = 0x0002
++	trayWmClose       = 0x0010
+ 	trayWmCommand     = 0x0111
+ 	trayWmUser        = 0x0400
+ 	trayWmIcon        = trayWmUser + 1
+@@ -97,6 +98,7 @@ var (
+ 	procCreateWindowEx   = user32.NewProc("CreateWindowExW")
+ 	procDefWindowProc    = user32.NewProc("DefWindowProcW")
+ 	procDestroyWindow    = user32.NewProc("DestroyWindow")
++	procTrayPostMessage  = user32.NewProc("PostMessageW")
+ 	procGetMessage       = user32.NewProc("GetMessageW")
+ 	procTranslateMessage = user32.NewProc("TranslateMessage")
+ 	procDispatchMessage  = user32.NewProc("DispatchMessageW")
+@@ -193,8 +195,8 @@ func (t *SystemTray) Stop() {
+ 	t.mu.Unlock()
+ 
+ 	if hwnd != 0 {
+-		t.deleteIcon()
+-		procDestroyWindow.Call(uintptr(hwnd))
++		// DestroyWindow must run on the window's owning thread.
++		procTrayPostMessage.Call(uintptr(hwnd), trayWmClose, 0, 0)
+ 	}
+ }
+ 
+@@ -271,11 +273,8 @@ func (t *SystemTray) run(started chan<- error) {
+ 	t.hIcon = hIcon
+ 	t.mu.Unlock()
+ 
+-	if err := t.addIcon(); err != nil {
+-		started <- err
+-		return
+-	}
+-	started <- nil
++	// Keep processing commands even when the notification area rejects the icon.
++	started <- t.addIcon()
+ 
+ 	var msg trayMessage
+ 	for {
+@@ -484,6 +483,9 @@ func trayWindowProc(hwnd uintptr, msg uint32, wParam uintptr, lParam uintptr) ui
+ 		case trayWmCommand:
+ 			go tray.handleCommand(uint32(wParam & 0xffff))
+ 			return 0
++		case trayWmClose:
++			procDestroyWindow.Call(hwnd)
++			return 0
+ 		case trayWmDestroy:
+ 			tray.deleteIcon()
+ 			procPostQuitMessage.Call(0)

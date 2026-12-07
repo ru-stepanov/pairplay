@@ -6,7 +6,7 @@
 
 Pairplay reuses the pinned MirrorMe Windows app: Wails/Go GUI, tray, configuration and native AirPlay receiver. The integrated sender can send a selected Windows display to the built-in macOS AirPlay Receiver. The complete GUI exposes both outgoing cast and incoming receive flows. Both directions are in the packaged app, but physical interoperability is not yet accepted.
 
-The published alpha.1 used an administrator-based installer with an optional signed Virtual Display Driver task. The v0.1.0-alpha.2 profile is a per-user application install, does not request elevation, and does not install or modify any display driver. It relies on an already configured Windows extended desktop if the user wants to select a virtual display. Existing driver setup remains under the user's/administrator's separate control.
+The published alpha.1 used an administrator-based installer with an optional signed Virtual Display Driver task. The v0.1.0-alpha.3 profile is a per-user application install, does not request elevation, and does not install or modify any display driver. It relies on an already configured Windows extended desktop if the user wants to select a virtual display. Existing driver setup remains under the user's/administrator's separate control.
 
 ## Sender path and display safety
 

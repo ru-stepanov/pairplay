@@ -6,7 +6,7 @@ Pairplay sends a Windows display to the built-in AirPlay Receiver on a Mac. It a
 
 ## Install on Windows
 
-1. Download **Pairplay-Setup-x64-0.1.0-alpha.2.exe** and check its SHA-256 against the published checksums. [Alpha.2 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.2)
+1. Download **Pairplay-Setup-x64-0.1.0-alpha.3.exe** and check its SHA-256 against the published checksums. [Alpha.2 release](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.3)
 2. Open the installer normally from your Windows account. Choose English or Russian and review the WebView2 terms. Setup installs Pairplay under `%LOCALAPPDATA%\Programs\Pairplay` without administrator rights. It includes Microsoft's signed, offline WebView2 x64 runtime installer for systems that need it.
 3. Open **Pairplay** from your Start menu. The application window uses MirrorMe's English controls. You can uninstall Pairplay from **Settings → Apps → Installed apps** in the same Windows account.
 

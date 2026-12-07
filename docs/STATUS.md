@@ -2,7 +2,7 @@
 
 **Languages:** English | [Русский](STATUS.ru.md)
 
-This records the published alpha.1 and Windows CI evidence available on 2026-12-06. It is not a new verification run. The alpha.2 profile is a per-user install with no elevation, no driver installation, and use of an already configured extended display. Its dedicated installer checks and hardware evidence are tracked separately from alpha.1.
+This records the published alpha.1 and Windows CI evidence available on 2026-12-06. It is not a new verification run. The alpha.3 profile is a per-user install with no elevation, no driver installation, and use of an already configured extended display. Its dedicated installer checks and hardware evidence are tracked separately from alpha.1.
 
 ## Published alpha.1
 
@@ -26,8 +26,14 @@ A clean, disconnected Windows 11 installation without an existing WebView2 runti
 
 Historical local discovery failed when the local interface rejected mDNS multicast; independent Windows CI discovery passed. Enterprise firewall/inbound/multicast behavior remains untested. Pairplay must not change firewall rules or request elevation to bypass such policy.
 
-## v0.1.0-alpha.2 — per-user profile
+## v0.1.0-alpha.3 — per-user profile
 
-The alpha.2 profile is separate from alpha.1. Its GUI, receiver and sender install per user without elevation; it does not install or modify a display driver; virtual-display selection uses only a monitor already configured in Windows. WebView2 setup remains per-user. Its dedicated run and hardware evidence should be added here when available.
+The alpha.3 profile is separate from alpha.1. Its GUI, receiver and sender install per user without elevation; it does not install or modify a display driver; virtual-display selection uses only a monitor already configured in Windows. WebView2 setup remains per-user. Its dedicated run and hardware evidence should be added here when available.
 
 See [release gates](RELEASE.md) and [hardware plan](HARDWARE-TEST.md). Do not describe alpha.1 as no-admin or claim hardware acceptance for either version.
+
+## Alpha.2 candidate failure and alpha.3 correction — 2026-12-07
+
+The alpha.2 tag was not published. Run [47782367025](https://github.com/ru-stepanov/pairplay/actions/runs/47782367025) built the app, complete source and installer, and installed/reinstalled/uninstalled without elevation, but failed the application Quit check. A notification-icon registration failure left a tray control window without its message loop. Current source keeps that loop alive even without an icon, requests destruction on the owning thread, and adds a real Windows window-message regression test. Lifecycle checks now wait for UI readiness and tolerate an absent user startup registry key.
+
+Alpha.3 publication remains gated on a complete tagged run. Its installer check uses the Windows normal-user token in the interactive profile, verifies that administrator membership is disabled and HKLM writes are denied, and checks installation, reinstall, payload/documents, sender, GUI shutdown and uninstall. This is not a physical Mac test or a clean/offline missing-WebView2 test.

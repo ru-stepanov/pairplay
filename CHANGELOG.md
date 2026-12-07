@@ -13,12 +13,12 @@
 
 ### Known limits
 
-- Alpha.1 setup requests administrator privileges and can install the optional driver. It is not the per-user/no-driver profile described for alpha.2.
+- Alpha.1 setup requests administrator privileges and can install the optional driver. It is not the per-user/no-driver profile described for alpha.3.
 - Supported target is Windows 11 22H2+ x64 with Media Foundation. Unprovisioned N/KN editions need the Media Feature Pack separately.
 - Sender sends SDR video at 30 fps without audio. Physical Mac/iPhone rendering, virtual-display capture, unplug behavior and receiver-direction interoperability were not tested.
 - Clean offline Windows installation remains untested. The Pairplay installer is unsigned.
 
-## v0.1.0-alpha.2 — per-user/no-driver release profile
+## v0.1.0-alpha.3 — per-user/no-driver release profile
 
 - Install the full GUI, native receiver and sender per user without elevation; keep the English GUI and provide bilingual installer/documentation.
 - Do not install or modify a display driver. Use only a virtual/extended display already configured in Windows.
