@@ -1,0 +1,12 @@
+diff --git a/frontend/src/render.js b/frontend/src/render.js
+index 831b7f9..0900cec 100644
+--- a/frontend/src/render.js
++++ b/frontend/src/render.js
+@@ -169,6 +169,7 @@ function renderPanel() {
+ 
+ function renderPanelFooter() {
+   return `<footer class="panel-footer">
++    ${button('nav-cast', t('Cast this PC'), { quiet: true, small: true, icon: 'tv', id: 'nav-cast' })}
+     ${button('nav-settings', t('Settings'), { quiet: true, small: true, icon: 'settings', id: 'nav-settings' })}
+     ${button('quit', t('Quit'), { quiet: true, small: true, icon: 'power' })}</footer>`;
+ }
