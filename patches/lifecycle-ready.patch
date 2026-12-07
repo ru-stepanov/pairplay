@@ -26,9 +26,20 @@ index 854d04a..1c89e2a 100644
  		OnShutdown: app.shutdown,
  		Bind: []interface{}{
 diff --git a/scripts/test-app-lifecycle.ps1 b/scripts/test-app-lifecycle.ps1
-index d579584..e18f04f 100644
+index d579584..2df62f5 100644
 --- a/scripts/test-app-lifecycle.ps1
 +++ b/scripts/test-app-lifecycle.ps1
+@@ -10,8 +10,8 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
+ if (Test-Path -LiteralPath $TestDirectory) { throw "Test directory already exists: $TestDirectory" }
+ $null = New-Item -ItemType Directory -Path $TestDirectory
+ $TestDirectory = (Resolve-Path -LiteralPath $TestDirectory).Path
+-$startupEntry = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+-$startupEnabled = [bool]($startupEntry.PSObject.Properties['MirrorMe'] -and $startupEntry.MirrorMe)
++$startupEntry = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
++$startupEnabled = [bool]($startupEntry -and $startupEntry.PSObject.Properties['MirrorMe'] -and $startupEntry.MirrorMe)
+ Add-Type @'
+ using System;
+ using System.Runtime.InteropServices;
 @@ -65,14 +65,23 @@ for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
              Start-Sleep -Milliseconds 100
          } while ([DateTime]::UtcNow -lt $deadline)
