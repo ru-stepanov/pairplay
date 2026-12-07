@@ -8,7 +8,7 @@ This records the published alpha.1 and Windows CI evidence available on 2026-12-
 
 [v0.1.0-alpha.1](https://github.com/ru-stepanov/pairplay/releases/tag/v0.1.0-alpha.1) was published from commit `14b594effaca2926f58e542756a0f887d098eb29`. Tagged run [47680402380](https://github.com/ru-stepanov/pairplay/actions/runs/47680402380) passed its publication jobs. It verified the admin-based installer, source and license gates, install/reinstall, GUI/sender startup, uninstall, draft-asset download, SHA-256 integrity and public asset availability.
 
-The published installer, `Pairplay-Setup-x64-0.1.0-alpha.1.exe`, was 338,950,244 bytes with SHA-256 `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The release page had nine assets; the recorded independent public-download check returned HTTP 200 and all nine advertised hashes matched GitHub asset digests. The build record sets `cleanWindowsOfflineTested=false`, `driverInstallTested=false`, and `hardwareVerified=false`. Alpha.1 requests administrator privileges and contains an optional driver installation task; this is historical alpha.1 behavior.
+The published installer, `Pairplay-Setup-x64-0.1.0-alpha.1.exe`, was 338,950,244 bytes with SHA-256 `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The release page had ten assets; the recorded independent public-download check returned HTTP 200 and all nine advertised hashes matched GitHub asset digests. The build record sets `cleanWindowsOfflineTested=false`, `driverInstallTested=false`, and `hardwareVerified=false`. Alpha.1 requests administrator privileges and contains an optional driver installation task; this is historical alpha.1 behavior.
 
 ## Windows packaging and tests
 

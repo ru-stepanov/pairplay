@@ -1,6 +1,6 @@
 # История изменений
 
-**Языки:** [English](CHANGELOG.ru.md) | Русский
+**Языки:** [English](CHANGELOG.md) | Русский
 
 ## v0.1.0-alpha.1 — 2026-12-06
 

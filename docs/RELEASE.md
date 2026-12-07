@@ -13,7 +13,7 @@ Exact tagged artifacts included:
 - Pairplay project recipes: `Pairplay-0.1.0-alpha.1-project-source.zip`
 - Checksums: `SHA256SUMS.txt`
 
-The published installer SHA-256 is `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The full release page contains all nine assets and their recorded hashes.
+The published installer SHA-256 is `01238dc67d7a4d1bc25d33523a9edc2ed6699564cccc65350b41e3d47edf88a8`. The full release page contains all ten assets and their recorded hashes.
 
 ## v0.1.0-alpha.2 — per-user profile
 
