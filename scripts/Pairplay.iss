@@ -1,4 +1,4 @@
-﻿[Setup]
+[Setup]
 AppId={{ACD90E6F-8D7F-4F47-AA3C-9820A1D987A5}
 AppName=Pairplay
 AppVersion={#AppVersion}
@@ -174,5 +174,24 @@ begin
   begin
     RemoveOwnedStartupEntry('Pairplay');
     RemoveOwnedStartupEntry('MirrorMe');
+  end;
+end;
+
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Folder, LanguageFile, Language: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Folder := ExpandConstant('{userappdata}\MirrorMe');
+    LanguageFile := Folder + '\install-language';
+    if not FileExists(LanguageFile) then
+    begin
+      Language := 'en';
+      if ActiveLanguage = 'russian' then Language := 'ru';
+      if not ForceDirectories(Folder) or not SaveStringToFile(LanguageFile, Language, False) then
+        RaiseException('Could not save the application language.');
+    end;
   end;
 end;

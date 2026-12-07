@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$')]
-    [string]$ReleaseVersion = '0.1.0-alpha.3'
+    [string]$ReleaseVersion = '0.1.0-alpha.4'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -21,7 +21,7 @@ if (Test-Path $source) { throw 'build/release-app already exists; preserve or mo
 New-Item -ItemType Directory -Force (Join-Path $root 'build') | Out-Null
 Checked git @('clone', '--no-hardlinks', '--no-checkout', (Join-Path $root 'upstream/mirror-me'), $source)
 Checked git @('-C', $source, 'checkout', '--detach', $lock.mirrorMe.commit)
-foreach ($name in @('mirror-me-display.patch', 'release-gui.patch', 'lifecycle-ready.patch')) {
+foreach ($name in @('mirror-me-display.patch', 'release-gui.patch', 'lifecycle-ready.patch', 'receiver-language.patch')) {
     $patch = Join-Path $root "patches/$name"
     Checked git @('-C', $source, 'apply', '--check', $patch)
     Checked git @('-C', $source, 'apply', $patch)

@@ -73,7 +73,7 @@ try {
 
     # The installed programs can only resolve binaries from their own package or Windows.
     $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
-    $setupFlags = $silentFlags + @('/SP-', '/NOCANCEL', '/LANG=english', '/RESTARTEXITCODE=3010')
+    $setupFlags = $silentFlags + @('/SP-', '/NOCANCEL', '/RESTARTEXITCODE=3010')
     $consentLog = Join-Path $logs 'setup-without-consent.log'
     $withoutConsent = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
         $setupFlags + @("/LOG=`"$consentLog`""))
@@ -84,12 +84,16 @@ try {
 
     $setupAttempted = $true
     $install = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
-        $setupFlags + @('/ACCEPTWEBVIEW2TERMS', "/LOG=`"$setupLog`""))
+        $setupFlags + @('/LANG=russian', '/ACCEPTWEBVIEW2TERMS', "/LOG=`"$setupLog`""))
     if ($install.ExitCode) { throw "Pairplay Setup failed ($($install.ExitCode)). See $setupLog." }
+    $languageFile = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'MirrorMe\install-language'
+    if ((Get-Content -LiteralPath $languageFile -Raw) -ne 'ru') { throw 'Russian setup did not set the app default language.' }
     $reinstallLog = Join-Path $logs 'reinstall.log'
     $reinstall = Start-Process -FilePath $localInstaller -WorkingDirectory $testRoot -Wait -PassThru -ArgumentList (
-        $setupFlags + @('/ACCEPTWEBVIEW2TERMS', "/LOG=`"$reinstallLog`""))
+        $setupFlags + @('/LANG=english', '/ACCEPTWEBVIEW2TERMS', "/LOG=`"$reinstallLog`""))
     if ($reinstall.ExitCode) { throw "Pairplay reinstall failed ($($reinstall.ExitCode)). See $reinstallLog." }
+
+    if ((Get-Content -LiteralPath $languageFile -Raw) -ne 'ru') { throw 'Reinstall changed the existing language default.' }
 
     $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion
     if ($registeredVersion -ne $Version -or -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {

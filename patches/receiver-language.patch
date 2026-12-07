@@ -1,0 +1,1309 @@
+diff --git a/app.go b/app.go
+index fed8850..32ac86a 100644
+--- a/app.go
++++ b/app.go
+@@ -469,6 +469,7 @@ func (a *App) trayMenuState() TrayMenuState {
+ 		tooltip = "MirrorMe - desktop sharing active"
+ 	}
+ 	return TrayMenuState{
++		Language: a.GetSettings().Language,
+ 		Header:                    trayHeaderFor(snap),
+ 		Tooltip:                   tooltip,
+ 		MirroringLabel:            label,
+diff --git a/app_cast.go b/app_cast.go
+index a9230b8..a34bc36 100644
+--- a/app_cast.go
++++ b/app_cast.go
+@@ -20,6 +20,13 @@ func (a *App) DiscoverCastTargets() error {
+ 	return a.sender.Discover()
+ }
+ 
++func (a *App) DiscoverCastTargetByIP(address string) error {
++	if a.sender == nil {
++		return errors.New("desktop casting is not initialized")
++	}
++	return a.sender.DiscoverByIP(address)
++}
++
+ func (a *App) StartDesktopCast(targetID string, revision uint64, displayID string) error {
+ 	if a.sender == nil {
+ 		return errors.New("desktop casting is not initialized")
+diff --git a/config.go b/config.go
+index c21905b..e02f14d 100644
+--- a/config.go
++++ b/config.go
+@@ -44,6 +44,7 @@ type Config struct {
+ 	StartMinimized     bool   `json:"startMinimized"`
+ 	AutoStartMirroring bool   `json:"autoStartMirroring"`
+ 	AlwaysOnTop        bool   `json:"alwaysOnTop"`
++	Language           string `json:"language"`
+ 	Theme              string `json:"theme"`
+ 	FirstRun           bool   `json:"firstRun"`
+ 	ScreenshotsFolder  string `json:"screenshotsFolder"`
+@@ -91,6 +92,7 @@ func DefaultConfig() Config {
+ 		StartMinimized:         false,
+ 		AutoStartMirroring:     true,
+ 		AlwaysOnTop:            false,
++		Language:               "en",
+ 		Theme:                  "system",
+ 		FirstRun:               true,
+ 		VerboseLogging:         false,
+@@ -124,6 +126,10 @@ func (s *ConfigStore) Path() string {
+ // it to the user without ever crashing the app on bad state.
+ func (s *ConfigStore) Load() (Config, error) {
+ 	fallback := DefaultConfig()
++	// Setup records a default separately so reinstalling cannot change a saved choice.
++	if language, err := os.ReadFile(filepath.Join(filepath.Dir(s.path), "install-language")); err == nil && string(language) == "ru" {
++		fallback.Language = "ru"
++	}
+ 
+ 	data, err := os.ReadFile(s.path)
+ 	if err != nil {
+diff --git a/config_normalize.go b/config_normalize.go
+index 0f8ecf1..c7c1b2b 100644
+--- a/config_normalize.go
++++ b/config_normalize.go
+@@ -64,6 +64,10 @@ func NormalizeConfig(next Config, fallback Config) (Config, error) {
+ 		normalized.Theme = strings.ToLower(normalized.Theme)
+ 	}
+ 
++	if normalized.Language != "en" && normalized.Language != "ru" {
++		normalized.Language = fallback.Language
++	}
++
+ 	normalized.LoadError = ""
+ 	normalized.LogWarning = ""
+ 
+diff --git a/frontend/src/events.js b/frontend/src/events.js
+index 68c35c9..5316797 100644
+--- a/frontend/src/events.js
++++ b/frontend/src/events.js
+@@ -3,7 +3,7 @@ import {
+   startRename, finishRename, cancelRename,
+   startMirroring, stopMirroring, showMirroredScreen, openLogsFolder,
+   chooseCaptureFolder, resetCaptureFolder, openExternalURL, hideWindow, quitApp, dismissToast,
+-  discoverCastTargets, selectCastTarget, startDesktopCast, stopDesktopCast, submitCastPIN, forgetCastTarget,
++  discoverCastTargets, discoverCastTargetByIP, selectCastTarget, startDesktopCast, stopDesktopCast, submitCastPIN, forgetCastTarget,
+ } from './state.js';
+ import { refreshFieldError } from './render.js';
+ import { applyTheme } from './theme.js';
+@@ -47,12 +47,17 @@ export function bindEvents(app, render) {
+ 
+   app.addEventListener('submit', event => {
+     event.preventDefault();
++    if (event.target.id === 'cast-ip-form') discoverCastTargetByIP(render);
+     if (event.target.id === 'cast-pair-form') submitCastPIN(render);
+     if (event.target.id === 'rename-form') finishRename(render);
+   });
+ 
+   app.addEventListener('input', event => {
+     const field = event.target;
++    if (field.id === 'cast-receiver-ip') {
++      state.castReceiverIP = field.value;
++      return;
++    }
+     if (field.id === 'cast-pin') {
+       state.castPin = field.value;
+       return;
+diff --git a/frontend/src/format.js b/frontend/src/format.js
+index 2a8c653..5943b1d 100644
+--- a/frontend/src/format.js
++++ b/frontend/src/format.js
+@@ -1,3 +1,4 @@
++import { t } from './i18n.js';
+ // Small, dependency-free helpers shared by render.js and state.js.
+ 
+ export function escHtml(v) {
+@@ -25,9 +26,10 @@ const STATUS_META = {
+ };
+ 
+ export function statusMeta(status) {
+-  return STATUS_META[status] ?? {
++  const meta = STATUS_META[status] ?? {
+     icon: 'alert', tone: 'danger', title: 'Receiver status unavailable', label: 'Unavailable',
+   };
++  return { ...meta, title: t(meta.title), label: t(meta.label) };
+ }
+ 
+ export function formatElapsedSince(isoTimestamp) {
+@@ -51,7 +53,7 @@ const RESOLUTION_LABELS = {
+ };
+ 
+ export function resolutionLabel(value) {
+-  return RESOLUTION_LABELS[value] ?? value;
++  return t(RESOLUTION_LABELS[value] ?? value);
+ }
+ 
+ export function friendlyErrorMessage(err) {
+diff --git a/frontend/src/i18n.js b/frontend/src/i18n.js
+new file mode 100644
+index 0000000..a6c66cf
+--- /dev/null
++++ b/frontend/src/i18n.js
+@@ -0,0 +1,185 @@
++const russian = {
++  "Back": "Назад",
++  "Close": "Закрыть",
++  "Close (MirrorMe keeps running by the clock)": "Закрыть окно (MirrorMe продолжит работу в области уведомлений)",
++  "Cast this PC": "Трансляция с ПК",
++  "Settings": "Настройки",
++  "Opening MirrorMe": "Запуск MirrorMe",
++  "MirrorMe couldn't open": "Не удалось открыть MirrorMe",
++  "Try again": "Повторить",
++  "Waiting for video": "Ожидание видео",
++  "Code": "Код",
++  "Pairing code": "Код подключения",
++  "Your iPhone": "Ваш iPhone",
++  "Cancel": "Отмена",
++  "On your iPhone, pick": "На iPhone выберите",
++  "Control Center": "Пункт управления",
++  "Screen Mirroring": "Повтор экрана",
++  "Getting ready": "Подготовка",
++  "Connecting": "Подключение",
++  "The screen hasn't arrived. On your iPhone, stop Screen Mirroring, then pick this PC again.": "Видео пока не поступает. Остановите повтор экрана на iPhone и снова выберите этот ПК.",
++  "Opening the screen.": "Открываем экран.",
++  "Waiting for the screen.": "Ожидание изображения.",
++  "Connected for {elapsed}": "Время подключения: {elapsed}",
++  "Show screen": "Показать экран",
++  "Stop": "Остановить",
++  "Paused. Unlock your iPhone to continue.": "Пауза. Разблокируйте iPhone, чтобы продолжить.",
++  "Your iPhone can't connect": "Не удалось подключить iPhone",
++  "MirrorMe stopped receiving.": "MirrorMe прекратил приём.",
++  "Check that your iPhone and this PC are on the same Wi-Fi.": "Проверьте, что iPhone и этот ПК подключены к одной сети Wi-Fi.",
++  "Not receiving": "Приём отключён",
++  "Your iPhone can't see this PC right now.": "Сейчас iPhone не видит этот ПК.",
++  "Start receiving": "Включить приём",
++  "Quit": "Выход",
++  "Casting to {name}": "Трансляция на {name}",
++  "Code needed for {name}": "Введите код для {name}",
++  "Stopping {name}": "Остановка трансляции на {name}",
++  "Connecting to {name}": "Подключение к {name}",
++  "TV": "ТВ",
++  "your TV": "ваш телевизор",
++  "Name this PC": "Имя этого ПК",
++  "Save": "Сохранить",
++  "On your iPhone, choose": "На iPhone выберите",
++  "Rename this PC": "Переименовать этот ПК",
++  "MirrorMe lives in your taskbar": "MirrorMe работает в области уведомлений",
++  "It's ready now. Click its icon by the clock any time.": "Всё готово. Нажмите значок рядом с часами, чтобы открыть окно.",
++  "Click its icon by the clock any time.": "Нажмите значок рядом с часами, чтобы открыть окно.",
++  "Open Control Center on your iPhone": "Откройте Пункт управления на iPhone",
++  "Tap Screen Mirroring": "Нажмите «Повтор экрана»",
++  "Choose {name}": "Выберите {name}",
++  "MirrorMe couldn't start receiving.": "MirrorMe не удалось включить приём.",
++  "MirrorMe is not receiving yet.": "Приём MirrorMe пока отключён.",
++  "Saving...": "Сохранение…",
++  "Got it": "Понятно",
++  "(primary)": "(основной)",
++  "Casting isn't available in this build.": "В этой сборке трансляция недоступна.",
++  "Code needed": "Требуется код",
++  "Casting": "Трансляция",
++  "Stopping": "Остановка",
++  "Showing the selected display": "Идёт трансляция выбранного дисплея",
++  "Enter the code shown on your receiver.": "Введите код с экрана приёмника.",
++  "Stopping.": "Остановка.",
++  "Connecting. Allow it on your receiver if asked.": "Подключение. Если приёмник запросит разрешение, подтвердите его.",
++  "Code shown on your TV": "Код с экрана телевизора",
++  "Pair": "Подключить",
++  "Stop casting": "Остановить трансляцию",
++  "Looking for TVs": "Поиск телевизоров",
++  "No TVs found. Turn on your Apple TV and make sure it's on the same Wi-Fi.": "Телевизоры не найдены. Включите Apple TV и проверьте, что устройство подключено к той же сети Wi-Fi.",
++  "Pick an AirPlay receiver and the Windows display to share.": "Выберите приёмник AirPlay и дисплей Windows для трансляции.",
++  "Display to share": "Дисплей для трансляции",
++  "Choose a display": "Выберите дисплей",
++  "Searching": "Поиск",
++  "Search again": "Повторить поиск",
++  "Forget pairing": "Удалить сопряжение",
++  "Start casting": "Начать трансляцию",
++  "Change": "Изменить",
++  "Reset": "Сбросить",
++  "PC name": "Имя ПК",
++  "Language": "Язык",
++  "Play iPhone sound": "Воспроизводить звук iPhone",
++  "Start with Windows": "Запускать вместе с Windows",
++  "Ask for a code": "Запрашивать код",
++  "Enter it on your iPhone when asked.": "Введите его на iPhone при запросе.",
++  "Current pairing code": "Текущий код подключения",
++  "New code": "Новый код",
++  "Advanced": "Дополнительно",
++  "Quality": "Качество",
++  "Frame rate": "Частота кадров",
++  "Allow HEVC video": "Разрешить видео HEVC",
++  "Receive when MirrorMe opens": "Включать приём при запуске MirrorMe",
++  "Let another iPhone take over": "Разрешить другому iPhone перехватить соединение",
++  "Disconnect when idle": "Отключать при бездействии",
++  "Theme": "Тема",
++  "Screenshots": "Снимки экрана",
++  "Recordings": "Записи экрана",
++  "Detailed logs": "Подробный журнал",
++  "For troubleshooting. No screen content is saved.": "Для диагностики. Содержимое экрана не сохраняется.",
++  "Open logs folder": "Открыть папку журналов",
++  "About": "О программе",
++  "AirPlay protocol": "Протокол AirPlay",
++  "Version {version}": "Версия {version}",
++  "Development": "Разработка",
++  "Copyright © 2026 Burke Holland. Provided as is, without warranty of any kind. The combined app is distributed under GNU GPL version 3 or later; redistribution and modification are allowed under that license.": "Авторские права © 2026 Burke Holland. Программа предоставляется «как есть», без каких-либо гарантий. Приложение распространяется по лицензии GNU GPL версии 3 или более поздней, которая разрешает распространение и изменение.",
++  "MirrorMe is not affiliated with or endorsed by Apple Inc.": "MirrorMe не связан с Apple Inc. и не одобрен этой компанией.",
++  "GPLv3 license": "Лицензия GPLv3",
++  "Source code": "Исходный код",
++  "Built with": "Использованные компоненты",
++  "Dismiss notification": "Закрыть уведомление",
++  "Automatic": "Автоматически",
++  "30 fps": "30 кадр/с",
++  "60 fps": "60 кадр/с",
++  "120 fps": "120 кадр/с",
++  "Never": "Никогда",
++  "15 seconds": "15 секунд",
++  "30 seconds": "30 секунд",
++  "1 minute": "1 минута",
++  "5 minutes": "5 минут",
++  "Follow Windows": "Как в Windows",
++  "Light": "Светлая",
++  "Dark": "Тёмная",
++  "Automatic (recommended)": "Автоматически (рекомендуется)",
++  "Ready when you are": "В ожидании запуска",
++  "Getting your PC ready": "Подготовка ПК",
++  "Starting": "Запуск",
++  "Ready for your iPhone": "Готов к подключению iPhone",
++  "Ready": "Готов",
++  "Your iPhone is connecting": "iPhone подключается",
++  "You're mirroring": "Идёт повтор экрана",
++  "Mirroring": "Повтор экрана",
++  "Mirroring is paused": "Повтор экрана приостановлен",
++  "Paused": "Пауза",
++  "Let's get you connected": "Проверьте подключение",
++  "Needs attention": "Требуется внимание",
++  "Receiver status unavailable": "Состояние приёмника недоступно",
++  "Unavailable": "Недоступно",
++  "Enter the four-digit code shown on the AirPlay target.": "Введите четырёхзначный код с экрана приёмника AirPlay.",
++  "Pairing forgotten. The target will ask for a code next time.": "Сопряжение удалено. Приёмник запросит код при следующем подключении.",
++  "Give this PC a name so you can find it on your iPhone.": "Задайте имя ПК, чтобы его можно было найти на iPhone.",
++  "Use a shorter PC name so it fits in Screen Mirroring.": "Сократите имя ПК, чтобы оно помещалось в списке повтора экрана.",
++  "Use a PC name without control characters.": "Уберите управляющие символы из имени ПК.",
++  "The video window is not available yet. Try reconnecting from your iPhone.": "Окно видео пока недоступно. Попробуйте подключиться заново с iPhone.",
++  "Desktop casting needs the Windows x64 sender bundle. Build or extract the complete preview, including its sender folder.": "Для трансляции нужен компонент отправки для Windows x64. Установите полную сборку с папкой sender.",
++  "stop the current desktop casting operation first": "Сначала остановите текущую трансляцию.",
++  "desktop casting changed; select a display and start again": "Состояние трансляции изменилось. Выберите дисплей и повторите попытку.",
++  "refresh AirPlay targets before sharing your desktop": "Обновите список приёмников AirPlay перед трансляцией.",
++  "select a discovered target that supports screen mirroring": "Выберите найденный приёмник с поддержкой повтора экрана.",
++  "select an available display before casting": "Выберите доступный дисплей перед трансляцией.",
++  "enter the four-digit code shown on the AirPlay target": "Введите четырёхзначный код с экрана приёмника AirPlay.",
++  "the AirPlay target is not waiting for a pairing code": "Приёмник AirPlay сейчас не запрашивает код подключения.",
++  "desktop sender exited": "Компонент отправки завершил работу.",
++  "desktop sender did not accept its command": "Компонент отправки не принял команду.",
++  "the desktop sender returned an invalid status message": "Компонент отправки передал недопустимое состояние.",
++  "the desktop sender returned an invalid discovery result": "Компонент отправки передал недопустимый результат поиска.",
++  "the desktop sender returned an invalid AirPlay target": "Компонент отправки передал недопустимый приёмник AirPlay.",
++  "the desktop sender returned an unexpected connection state": "Компонент отправки передал неожиданное состояние подключения.",
++  "the desktop sender ended unexpectedly": "Компонент отправки неожиданно завершил работу.",
++  "desktop capture has not exited; quit MirrorMe to end sharing": "Захват экрана продолжается. Закройте MirrorMe, чтобы завершить трансляцию.",
++  "select an AirPlay target to forget": "Выберите приёмник AirPlay, чтобы удалить сопряжение.",
++  "the folder picker is not available yet": "Выбор папки пока недоступен.",
++  "refusing to open non-https URL": "Можно открывать только ссылки HTTPS.",
++  "Receiver IP": "IP-адрес приёмника",
++  "Find by IP": "Найти по IP",
++  "Connected for": "Время подключения:",
++  "Casting to": "Трансляция на",
++  "Code needed for": "Введите код для",
++  "Connecting to": "Подключение к",
++  "Choose": "Выберите",
++  "Version": "Версия",
++  "Source for": "Исходники версии",
++  "this version": "этой версии",
++  "Enter a private or link-local IPv4 address for the receiver.": "Введите локальный IPv4-адрес приёмника.",
++  "Enter the receiver's IP address, not this PC's address.": "Введите IP-адрес приёмника, а не этого ПК.",
++  "No screen-mirroring receiver answered at this IP. Check the address and make sure AirPlay Receiver is on.": "Приёмник повтора экрана не ответил по этому IP. Проверьте адрес и включите приёмник AirPlay.",
++  "Could not discover AirPlay targets: No network interface accepted the mDNS multicast join.": "Автоматический поиск недоступен. Введите локальный IP-адрес приёмника и нажмите «Найти по IP»."
++};
++
++let language = 'en';
++
++export function setLanguage(value) {
++  language = value === 'ru' ? 'ru' : 'en';
++}
++
++export function t(message, values = {}) {
++  const text = language === 'ru' && Object.hasOwn(russian, message) ? russian[message] : message;
++  return String(text).replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(values, key) ? values[key] : token);
++}
+diff --git a/frontend/src/render.js b/frontend/src/render.js
+index 8081f8f..831b7f9 100644
+--- a/frontend/src/render.js
++++ b/frontend/src/render.js
+@@ -1,3 +1,4 @@
++import { t, setLanguage } from './i18n.js';
+ import { state } from './state.js';
+ import { escHtml, escAttr, statusMeta, formatElapsedSince, resolutionLabel, MAX_PC_NAME_BYTES } from './format.js';
+ import { icon } from './icons.js';
+@@ -14,24 +15,26 @@ function button(action, label, options = {}) {
+   const kind = options.primary ? 'primary' : options.quiet ? 'ghost' : 'secondary';
+   return `<button type="button" class="btn btn-${kind}${options.small ? ' btn-sm' : ''}${options.wide ? ' btn-wide' : ''}"
+     id="${options.id || `action-${action}`}" data-action="${action}" ${options.disabled ? 'disabled' : ''}
+-    ${options.attrs || ''}>${options.icon ? icon(options.icon, options.spin ? 'spin' : '') : ''}<span>${label}</span></button>`;
++    ${options.attrs || ''}>${options.icon ? icon(options.icon, options.spin ? 'spin' : '') : ''}<span>${t(label)}</span></button>`;
+ }
+ 
+ function errorNotice() {
+   // The panel and intro already explain receiver errors; don't say it twice.
+   const repeated = state.status.status === 'error' && state.error === state.status.lastError;
+   return state.error && !repeated ? `<div class="notice notice-error" data-app-error role="alert">${icon('alert')}
+-    <p>${escHtml(state.error)}</p></div>` : '';
++    <p>${escHtml(t(state.error))}</p></div>` : '';
+ }
+ 
+ function disclosure(key, title, content) {
+   return `<details class="disclosure" data-disclosure="${key}" ${state.details[key] ? 'open' : ''}>
+-    <summary id="disclosure-${key}"><span>${title}</span>${icon('chevron')}</summary>
++    <summary id="disclosure-${key}"><span>${t(title)}</span>${icon('chevron')}</summary>
+     <div class="disclosure-content">${content}</div></details>`;
+ }
+ 
+ export function renderApp(app) {
++  setLanguage(state.settings?.language);
+   const document = app.ownerDocument;
++  if (document?.documentElement) document.documentElement.lang = state.settings?.language === 'ru' ? 'ru' : 'en';
+   const active = document?.activeElement;
+   const activeId = app.contains?.(active) ? active.id : '';
+   const selection = activeId && typeof active.selectionStart === 'number'
+@@ -72,15 +75,15 @@ export function currentView() {
+ 
+ function renderTitlebar(view) {
+   const back = view === 'cast' || view === 'settings';
+-  const title = { cast: 'Cast this PC', settings: 'Settings' }[view] || 'MirrorMe';
++  const title = { cast: t('Cast this PC'), settings: t('Settings') }[view] || 'MirrorMe';
+   const meta = statusMeta(state.status.status);
+   return `<header class="titlebar">
+-    ${back ? `<button class="caption-button caption-back" id="window-back" data-action="nav-panel" aria-label="Back" title="Back">${icon('arrow-left')}</button>`
++    ${back ? `<button class="caption-button caption-back" id="window-back" data-action="nav-panel" aria-label="${escAttr(t('Back'))}" title="${escAttr(t('Back'))}">${icon('arrow-left')}</button>`
+       : `<div class="brand-mark" aria-hidden="true">${brandMark}</div>`}
+-    <span class="titlebar-title">${title}</span>
++    <span class="titlebar-title">${t(title)}</span>
+     ${view === 'panel' ? `<span class="status-pill" role="status" data-receiver-tone="${meta.tone}">
+       <span class="status-dot" aria-hidden="true"></span><span data-receiver-label>${receiverLabel()}</span></span>` : ''}
+-    <button class="caption-button caption-close" id="window-hide" data-waction="hide" aria-label="Close" title="Close (MirrorMe keeps running by the clock)">${icon('close')}</button>
++    <button class="caption-button caption-close" id="window-hide" data-waction="hide" aria-label="${escAttr(t('Close'))}" title="${escAttr(t('Close (MirrorMe keeps running by the clock)'))}">${icon('close')}</button>
+   </header>`;
+ }
+ 
+@@ -94,69 +97,69 @@ function renderPage(view) {
+ 
+ function renderLoading() {
+   return `<div class="page empty-screen">${icon(state.loading ? 'loader' : 'alert', state.loading ? 'spin' : '')}
+-    <h1>${state.loading ? 'Opening MirrorMe' : "MirrorMe couldn't open"}</h1>
+-    ${state.error ? `<p role="alert">${escHtml(state.error)}</p>` : ''}
+-    ${state.loading ? '' : button('reload', 'Try again', { primary: true })}</div>`;
++    <h1>${state.loading ? t('Opening MirrorMe') : t("MirrorMe couldn't open")}</h1>
++    ${state.error ? `<p role="alert">${escHtml(t(state.error))}</p>` : ''}
++    ${state.loading ? '' : button('reload', t('Try again'), { primary: true })}</div>`;
+ }
+ 
+ function receiverLabel() {
+-  if (state.status.status === 'connecting' && state.connectionSlow) return 'Waiting for video';
++  if (state.status.status === 'connecting' && state.connectionSlow) return t('Waiting for video');
+   return statusMeta(state.status.status).label;
+ }
+ 
+ function pinLine() {
+   if (!state.settings.requirePin || !state.settings.pinCode) return '';
+-  return `<p class="pin-line">Code <output class="pin-code" aria-label="Pairing code">${escHtml(state.settings.pinCode)}</output></p>`;
++  return `<p class="pin-line">${escHtml(t("Code"))} <output class="pin-code" aria-label="${escAttr(t('Pairing code'))}">${escHtml(state.settings.pinCode)}</output></p>`;
+ }
+ 
+ function renderPanel() {
+   const snap = state.status;
+-  const device = escHtml(snap.deviceName || 'Your iPhone');
++  const device = escHtml(snap.deviceName || t('Your iPhone'));
+   const blocked = state.busy || state.saving;
+-  const cancel = button('stop-mirroring', 'Cancel', { disabled: state.busyAction === 'stop' });
++  const cancel = button('stop-mirroring', t('Cancel'), { disabled: state.busyAction === 'stop' });
+   const slow = snap.status === 'connecting' && state.connectionSlow;
+   let body;
+   let actions = '';
+   switch (snap.status) {
+     case 'advertising':
+-      body = `<p class="kicker">On your iPhone, pick</p>
++      body = `<p class="kicker">${escHtml(t("On your iPhone, pick"))}</p>
+         <h1 id="page-title" class="pc-name" tabindex="-1" title="${escAttr(state.settings.deviceName)}">${escHtml(state.settings.deviceName)}</h1>
+-        <p class="hint">Control Center ${icon('chevron', 'crumb')} Screen Mirroring</p>${pinLine()}`;
++        <p class="hint">${escHtml(t("Control Center"))} ${icon('chevron', 'crumb')} ${escHtml(t('Screen Mirroring'))}</p>${pinLine()}`;
+       break;
+     case 'starting':
+-      body = `<p class="kicker">${icon('loader', 'spin')}Getting ready</p>
++      body = `<p class="kicker">${icon('loader', 'spin')}${escHtml(t("Getting ready"))}</p>
+         <h1 id="page-title" class="pc-name" tabindex="-1">${escHtml(state.settings.deviceName)}</h1>`;
+       actions = cancel;
+       break;
+     case 'connecting':
+-      body = `<p class="kicker">${slow ? '' : icon('loader', 'spin')}Connecting</p>
++      body = `<p class="kicker">${slow ? '' : icon('loader', 'spin')}${escHtml(t("Connecting"))}</p>
+         <h1 id="page-title" tabindex="-1">${device}</h1>
+-        <p class="hint">${slow ? "The screen hasn't arrived. On your iPhone, stop Screen Mirroring, then pick this PC again."
+-          : snap.videoReceived ? 'Opening the screen.' : 'Waiting for the screen.'}</p>`;
+-      actions = slow ? `${button('start-mirroring', 'Try again', { primary: true, disabled: blocked })}${cancel}` : cancel;
++        <p class="hint">${slow ? t("The screen hasn't arrived. On your iPhone, stop Screen Mirroring, then pick this PC again.")
++          : snap.videoReceived ? t('Opening the screen.') : t('Waiting for the screen.')}</p>`;
++      actions = slow ? `${button('start-mirroring', t('Try again'), { primary: true, disabled: blocked })}${cancel}` : cancel;
+       break;
+     case 'mirroring':
+       body = `<h1 id="page-title" tabindex="-1">${device}</h1>
+-        <p class="hint">Connected for <span data-elapsed>${escHtml(formatElapsedSince(snap.connectedAt))}</span></p>`;
+-      actions = `${button('show-mirrored-screen', 'Show screen', { primary: true, icon: 'expand' })}
+-        ${button('stop-mirroring', 'Stop', { disabled: blocked })}`;
++        <p class="hint">${escHtml(t("Connected for"))} <span data-elapsed>${escHtml(formatElapsedSince(snap.connectedAt))}</span></p>`;
++      actions = `${button('show-mirrored-screen', t('Show screen'), { primary: true, icon: 'expand' })}
++        ${button('stop-mirroring', t('Stop'), { disabled: blocked })}`;
+       break;
+     case 'paused':
+       body = `<h1 id="page-title" tabindex="-1">${device}</h1>
+-        <p class="hint">Paused. Unlock your iPhone to continue.</p>`;
+-      actions = button('stop-mirroring', 'Stop', { disabled: state.busyAction === 'stop' });
++        <p class="hint">${escHtml(t("Paused. Unlock your iPhone to continue."))}</p>`;
++      actions = button('stop-mirroring', t('Stop'), { disabled: state.busyAction === 'stop' });
+       break;
+     case 'error':
+       body = `<div class="callout" role="alert">${icon('alert')}<div>
+-          <h1 id="page-title" tabindex="-1">Your iPhone can't connect</h1>
+-          <p>${escHtml(snap.lastError || 'MirrorMe stopped receiving.')}</p>
+-          <p>Check that your iPhone and this PC are on the same Wi-Fi.</p></div></div>`;
+-      actions = button('start-mirroring', 'Try again', { primary: true, icon: 'refresh', disabled: blocked });
++          <h1 id="page-title" tabindex="-1">${escHtml(t("Your iPhone can't connect"))}</h1>
++          <p>${escHtml(snap.lastError || t('MirrorMe stopped receiving.'))}</p>
++          <p>${escHtml(t("Check that your iPhone and this PC are on the same Wi-Fi."))}</p></div></div>`;
++      actions = button('start-mirroring', t('Try again'), { primary: true, icon: 'refresh', disabled: blocked });
+       break;
+     default:
+-      body = `<h1 id="page-title" tabindex="-1">Not receiving</h1>
+-        <p class="hint">Your iPhone can't see this PC right now.</p>`;
+-      actions = button('start-mirroring', 'Start receiving', { primary: true, icon: 'play', disabled: blocked });
++      body = `<h1 id="page-title" tabindex="-1">${escHtml(t("Not receiving"))}</h1>
++        <p class="hint">${escHtml(t("Your iPhone can't see this PC right now."))}</p>`;
++      actions = button('start-mirroring', t('Start receiving'), { primary: true, icon: 'play', disabled: blocked });
+   }
+   return `<div class="page panel-page">${errorNotice()}
+     <section class="panel-body" data-status="${snap.status}">${body}</section>
+@@ -166,17 +169,17 @@ function renderPanel() {
+ 
+ function renderPanelFooter() {
+   return `<footer class="panel-footer">
+-    ${button('nav-settings', 'Settings', { quiet: true, small: true, icon: 'settings', id: 'nav-settings' })}
+-    ${button('quit', 'Quit', { quiet: true, small: true, icon: 'power' })}</footer>`;
++    ${button('nav-settings', t('Settings'), { quiet: true, small: true, icon: 'settings', id: 'nav-settings' })}
++    ${button('quit', t('Quit'), { quiet: true, small: true, icon: 'power' })}</footer>`;
+ }
+ 
+ function castBanner() {
+   const cast = state.cast;
+   if (!CAST_ACTIVE.includes(cast.status)) return '';
+-  const label = cast.status === 'streaming' ? 'Casting to' : cast.status === 'pairing' ? 'Code needed for' : cast.status === 'stopping' ? 'Stopping' : 'Connecting to';
++  const label = cast.status === 'streaming' ? t('Casting to') : cast.status === 'pairing' ? t('Code needed for') : cast.status === 'stopping' ? t('Stopping') : t('Connecting to');
+   return `<div class="cast-banner" role="status">${icon('tv')}
+-    <button type="button" class="cast-banner-name" id="cast-banner-view" data-action="nav-cast">${label} ${escHtml(cast.target?.name || 'TV')}</button>
+-    ${button('cast-stop', 'Stop', { id: 'cast-banner-stop', small: true, disabled: state.castAction === 'stop' || cast.status === 'stopping' })}</div>`;
++    <button type="button" class="cast-banner-name" id="cast-banner-view" data-action="nav-cast">${label} ${escHtml(cast.target?.name || t('TV'))}</button>
++    ${button('cast-stop', t('Stop'), { id: 'cast-banner-stop', small: true, disabled: state.castAction === 'stop' || cast.status === 'stopping' })}</div>`;
+ }
+ 
+ export function refreshCastBanner(app) {
+@@ -187,33 +190,33 @@ export function refreshCastBanner(app) {
+ function nameCard() {
+   const name = state.draft?.deviceName ?? state.settings.deviceName;
+   return state.renaming ? `<form class="name-card" id="rename-form">
+-      <label for="field-deviceName" class="kicker">Name this PC</label>
++      <label for="field-deviceName" class="kicker">${escHtml(t("Name this PC"))}</label>
+       <div class="name-edit"><input class="input" id="field-deviceName" value="${escAttr(name)}" maxlength="${MAX_PC_NAME_BYTES}"
+         autocomplete="off" spellcheck="false" required aria-describedby="name-error" aria-invalid="${Boolean(state.fieldError)}">
+-        <button type="submit" class="btn btn-primary btn-sm" id="rename-save" ${state.saving ? 'disabled' : ''}>Save</button></div>
+-      <p class="field-error" id="name-error" ${state.fieldError ? '' : 'hidden'}>${escHtml(state.fieldError)}</p></form>`
+-    : `<div class="name-card"><div><p class="kicker">On your iPhone, choose</p>
++        <button type="submit" class="btn btn-primary btn-sm" id="rename-save" ${state.saving ? 'disabled' : ''}>${escHtml(t("Save"))}</button></div>
++      <p class="field-error" id="name-error" ${state.fieldError ? '' : 'hidden'}>${escHtml(t(state.fieldError))}</p></form>`
++    : `<div class="name-card"><div><p class="kicker">${escHtml(t("On your iPhone, choose"))}</p>
+       <strong class="pc-name" title="${escAttr(state.settings.deviceName)}">${escHtml(state.settings.deviceName)}</strong></div>
+-      ${button('rename', '<span class="sr-only">Rename this PC</span>', { quiet: true, small: true, icon: 'pencil', attrs: 'title="Rename this PC"' })}</div>`;
++      ${button('rename', `<span class="sr-only">${escHtml(t("Rename this PC"))}</span>`, { quiet: true, small: true, icon: 'pencil', attrs: `title="${escAttr(t("Rename this PC"))}"` })}</div>`;
+ }
+ 
+ function renderIntro() {
+   const status = state.status.status;
+   const ready = status === 'advertising';
+   return `<div class="page intro-page">${errorNotice()}
+-    <h1 id="page-title" tabindex="-1">MirrorMe lives in your taskbar</h1>
+-    <p class="lead">${ready ? "It's ready now. Click its icon by the clock any time." : 'Click its icon by the clock any time.'}</p>
++    <h1 id="page-title" tabindex="-1">${escHtml(t("MirrorMe lives in your taskbar"))}</h1>
++    <p class="lead">${ready ? t("It's ready now. Click its icon by the clock any time.") : t('Click its icon by the clock any time.')}</p>
+     ${nameCard()}
+     <ol class="steps">
+-      <li><span class="step-number" aria-hidden="true">1</span>Open Control Center on your iPhone</li>
+-      <li><span class="step-number" aria-hidden="true">2</span>Tap Screen Mirroring</li>
+-      <li><span class="step-number" aria-hidden="true">3</span>Choose ${escHtml(state.settings.deviceName)}</li>
++      <li><span class="step-number" aria-hidden="true">1</span>${escHtml(t("Open Control Center on your iPhone"))}</li>
++      <li><span class="step-number" aria-hidden="true">2</span>${escHtml(t("Tap Screen Mirroring"))}</li>
++      <li><span class="step-number" aria-hidden="true">3</span>${escHtml(t("Choose"))} ${escHtml(state.settings.deviceName)}</li>
+     </ol>${pinLine()}
+-    ${status === 'starting' ? `<p class="hint">${icon('loader', 'spin')}Getting ready</p>` : ''}
++    ${status === 'starting' ? `<p class="hint">${icon('loader', 'spin')}${escHtml(t("Getting ready"))}</p>` : ''}
+     ${status === 'stopped' || status === 'error' ? `<div class="callout">${icon(status === 'error' ? 'alert' : 'info')}<div>
+-      <p>${status === 'error' ? escHtml(state.status.lastError || "MirrorMe couldn't start receiving.") : 'MirrorMe is not receiving yet.'}</p></div>
+-      ${button('start-mirroring', status === 'error' ? 'Try again' : 'Start receiving', { small: true, disabled: state.busy })}</div>` : ''}
+-    <div class="intro-footer">${button('dismiss-first-run', state.saving && !state.renaming ? 'Saving...' : 'Got it', { primary: true, wide: true, disabled: state.saving })}</div>
++      <p>${status === 'error' ? escHtml(state.status.lastError || t("MirrorMe couldn't start receiving.")) : t('MirrorMe is not receiving yet.')}</p></div>
++      ${button('start-mirroring', status === 'error' ? t('Try again') : t('Start receiving'), { small: true, disabled: state.busy })}</div>` : ''}
++    <div class="intro-footer">${button('dismiss-first-run', state.saving && !state.renaming ? t('Saving...') : t('Got it'), { primary: true, wide: true, disabled: state.saving })}</div>
+   </div>`;
+ }
+ 
+@@ -226,102 +229,111 @@ function renderCast() {
+   const displays = (cast.displays || []).filter(display => display.supported && display.id);
+   const displayOptions = displays.map(display => [display.id, `${display.name} · ${display.deviceName}${display.primary ? ' (primary)' : ''}`]);
+   const error = state.castError || cast.lastError;
+-  const errorBlock = error ? `<div class="notice notice-error" role="alert">${icon('alert')}<p>${escHtml(error)}</p></div>` : '';
+-  if (!cast.available) return `<div class="page cast-page"><h1 id="page-title" tabindex="-1" class="sr-only">Cast this PC</h1>
+-    <p class="lead">Casting isn't available in this build.</p></div>`;
++  const errorBlock = error ? `<div class="notice notice-error" role="alert">${icon('alert')}<p>${escHtml(t(error))}</p></div>` : '';
++  if (!cast.available) return `<div class="page cast-page"><h1 id="page-title" tabindex="-1" class="sr-only">${escHtml(t("Cast this PC"))}</h1>
++    <p class="lead">${escHtml(t("Casting isn't available in this build."))}</p></div>`;
+   if (CAST_ACTIVE.includes(cast.status)) {
+-    const name = escHtml(cast.target?.name || 'your TV');
++    const name = escHtml(cast.target?.name || t('your TV'));
+     const pairing = cast.status === 'pairing';
+     return `<div class="page cast-page">${errorBlock}
+       <span class="status-pill" data-receiver-tone="${cast.status === 'streaming' ? 'success' : 'info'}"><span class="status-dot" aria-hidden="true"></span>
+-        ${{ connecting: 'Connecting', pairing: 'Code needed', streaming: 'Casting', stopping: 'Stopping' }[cast.status]}</span>
++        ${{ connecting: t('Connecting'), pairing: t('Code needed'), streaming: t('Casting'), stopping: t('Stopping') }[cast.status]}</span>
+       <h1 id="page-title" tabindex="-1" class="cast-target-name">${name}</h1>
+-      <p class="hint">${cast.status === 'streaming' ? 'Showing the selected display' : pairing ? 'Enter the code shown on your receiver.' : cast.status === 'stopping' ? 'Stopping.' : 'Connecting. Allow it on your receiver if asked.'}</p>
+-      ${pairing ? `<form id="cast-pair-form" class="pair-form"><label for="cast-pin" class="sr-only">Code shown on your TV</label>
++      <p class="hint">${cast.status === 'streaming' ? t('Showing the selected display') : pairing ? t('Enter the code shown on your receiver.') : cast.status === 'stopping' ? t('Stopping.') : t('Connecting. Allow it on your receiver if asked.')}</p>
++      ${pairing ? `<form id="cast-pair-form" class="pair-form"><label for="cast-pin" class="sr-only">${escHtml(t("Code shown on your TV"))}</label>
+         <input class="input" id="cast-pin" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="0000"
+           autocomplete="off" spellcheck="false" value="${escAttr(state.castPin)}" required ${state.castAction ? 'disabled' : ''}>
+-        <button class="btn btn-primary" type="submit" id="cast-pair-submit" ${state.castAction ? 'disabled' : ''}>Pair</button></form>` : ''}
+-      <div class="page-end">${button('cast-stop', cast.status === 'streaming' ? 'Stop casting' : 'Cancel', { wide: true, disabled: state.castAction === 'stop' || cast.status === 'stopping' })}</div>
++        <button class="btn btn-primary" type="submit" id="cast-pair-submit" ${state.castAction ? 'disabled' : ''}>${escHtml(t("Pair"))}</button></form>` : ''}
++      <div class="page-end">${button('cast-stop', cast.status === 'streaming' ? t('Stop casting') : t('Cancel'), { wide: true, disabled: state.castAction === 'stop' || cast.status === 'stopping' })}</div>
+     </div>`;
+   }
+-  const list = scanning && !targets.length ? `<p class="hint" role="status">${icon('loader', 'spin')}Looking for TVs</p>`
++  const list = scanning && !targets.length ? `<p class="hint" role="status">${icon('loader', 'spin')}${escHtml(t("Looking for TVs"))}</p>`
+     : targets.length ? `<div class="target-list" role="list">${targets.map((target, index) => `<button type="button" role="listitem"
+         class="target${target.id === state.castSelected ? ' is-selected' : ''}" id="cast-target-${index}" data-action="cast-select"
+         data-target-id="${escAttr(target.id)}" aria-pressed="${target.id === state.castSelected}" ${blocked ? 'disabled' : ''}>
+         ${icon('tv')}<span class="target-name">${escHtml(target.name)}</span>
+         ${target.id === state.castSelected ? icon('check', 'target-check') : ''}</button>`).join('')}</div>`
+-    : `<p class="hint" role="status">No TVs found. Turn on your Apple TV and make sure it's on the same Wi-Fi.</p>`;
++    : `<p class="hint" role="status">${escHtml(t("No TVs found. Turn on your Apple TV and make sure it's on the same Wi-Fi."))}</p>`;
+   return `<div class="page cast-page">${errorBlock}
+-    <h1 id="page-title" tabindex="-1" class="sr-only">Cast this PC</h1>
+-    <p class="lead">Pick an AirPlay receiver and the Windows display to share.</p>
++    <h1 id="page-title" tabindex="-1" class="sr-only">${escHtml(t("Cast this PC"))}</h1>
++    <p class="lead">${escHtml(t("Pick an AirPlay receiver and the Windows display to share."))}</p>
+     ${list}
+-    ${selectRow('castDisplay', 'Display to share', [['', 'Choose a display'], ...displayOptions], state.castDisplay)}
+-    <div class="cast-tools">${button('cast-discover', scanning ? 'Searching' : 'Search again', { quiet: true, small: true, icon: scanning ? 'loader' : 'refresh', spin: scanning, disabled: blocked })}
+-      ${selected && error ? button('cast-forget', 'Forget pairing', { quiet: true, small: true, disabled: blocked }) : ''}</div>
+-    <div class="page-end">${button('cast-start', 'Start casting', { primary: true, wide: true, disabled: !selected || !displays.some(d => d.id === state.castDisplay) || blocked })}</div>
++    ${selectRow('castDisplay', t('Display to share'), [['', t('Choose a display')], ...displayOptions], state.castDisplay)}
++    <div class="cast-tools">${button('cast-discover', scanning ? t('Searching') : t('Search again'), { quiet: true, small: true, icon: scanning ? 'loader' : 'refresh', spin: scanning, disabled: blocked })}
++      ${selected && error ? button('cast-forget', t('Forget pairing'), { quiet: true, small: true, disabled: blocked }) : ''}</div>
++    <form id="cast-ip-form" class="cast-ip-form">
++      <label class="setting-label" for="cast-receiver-ip">${escHtml(t("Receiver IP"))}</label>
++      <div class="cast-ip-controls">
++        <input class="input" id="cast-receiver-ip" type="text" inputmode="decimal" maxlength="15" autocomplete="off"
++          spellcheck="false" value="${escAttr(state.castReceiverIP)}" required ${blocked ? 'disabled' : ''}>
++        <button class="btn" type="submit" ${blocked ? 'disabled' : ''}>${escHtml(t("Find by IP"))}</button>
++      </div>
++    </form>
++    <div class="page-end">${button('cast-start', t('Start casting'), { primary: true, wide: true, disabled: !selected || !displays.some(d => d.id === state.castDisplay) || blocked })}</div>
+   </div>`;
+ }
+ 
+ function toggleRow(field, label, checked, hint = '') {
+-  return `<label class="setting-row" for="field-${field}"><span class="setting-copy"><span class="setting-label" id="label-${field}">${label}</span>
+-    ${hint ? `<span class="setting-hint" id="hint-${field}">${hint}</span>` : ''}</span>
++  return `<label class="setting-row" for="field-${field}"><span class="setting-copy"><span class="setting-label" id="label-${field}">${t(label)}</span>
++    ${hint ? `<span class="setting-hint" id="hint-${field}">${t(hint)}</span>` : ''}</span>
+     <span class="switch"><input type="checkbox" role="switch" id="field-${field}" data-field="${field}"
+       aria-labelledby="label-${field}" ${hint ? `aria-describedby="hint-${field}"` : ''} ${checked ? 'checked' : ''}><span class="switch-track" aria-hidden="true"></span></span></label>`;
+ }
+ 
+ function selectRow(field, label, options, value) {
+-  return `<div class="setting-row"><label class="setting-label" for="field-${field}">${label}</label>
++  return `<div class="setting-row"><label class="setting-label" for="field-${field}">${t(label)}</label>
+     <select class="input select" id="field-${field}" data-field="${field}">
+-      ${options.map(([key, text]) => `<option value="${escAttr(key)}" ${String(value) === String(key) ? 'selected' : ''}>${escHtml(text)}</option>`).join('')}
++      ${options.map(([key, text]) => `<option value="${escAttr(key)}" ${String(value) === String(key) ? 'selected' : ''}>${escHtml(t(text))}</option>`).join('')}
+     </select></div>`;
+ }
+ 
+ function folderRow(field, label, value, defaultLabel) {
+-  return `<div class="setting-row folder-row"><span class="setting-copy"><span class="setting-label">${label}</span>
++  return `<div class="setting-row folder-row"><span class="setting-copy"><span class="setting-label">${t(label)}</span>
+     <span class="setting-hint settings-path">${escHtml(value || defaultLabel)}</span></span>
+-    <span class="button-row">${button('choose-capture-folder', 'Change', { small: true, attrs: `data-field="${field}"`, id: `choose-${field}` })}
+-      ${value ? button('reset-capture-folder', 'Reset', { quiet: true, small: true, attrs: `data-field="${field}"`, id: `reset-${field}` }) : ''}</span></div>`;
++    <span class="button-row">${button('choose-capture-folder', t('Change'), { small: true, attrs: `data-field="${field}"`, id: `choose-${field}` })}
++      ${value ? button('reset-capture-folder', t('Reset'), { quiet: true, small: true, attrs: `data-field="${field}"`, id: `reset-${field}` }) : ''}</span></div>`;
+ }
+ 
+ function renderSettings() {
+   const settings = state.draft;
+   const hasPin = state.settings.requirePin && state.settings.pinCode;
+   return `<div class="page settings-page">
+-    <h1 id="page-title" tabindex="-1" class="sr-only">Settings</h1>${errorNotice()}
++    <h1 id="page-title" tabindex="-1" class="sr-only">${escHtml(t("Settings"))}</h1>${errorNotice()}
+     <div class="settings-list">
+-      <div class="setting-row name-row"><label class="setting-label" for="field-deviceName">PC name</label>
++      ${selectRow('language', 'Language', [['en', 'English'], ['ru', 'Русский']], settings.language || 'en')}
++      <div class="setting-row name-row"><label class="setting-label" for="field-deviceName">${escHtml(t("PC name"))}</label>
+         <input class="input" type="text" id="field-deviceName" data-field="deviceName" value="${escAttr(settings.deviceName)}"
+           maxlength="${MAX_PC_NAME_BYTES}" spellcheck="false" autocomplete="off" aria-describedby="name-error" aria-invalid="${Boolean(state.fieldError)}">
+-        <p id="name-error" class="field-error" ${state.fieldError ? '' : 'hidden'}>${escHtml(state.fieldError)}</p></div>
+-      ${toggleRow('audioEnabled', 'Play iPhone sound', settings.audioEnabled)}
+-      ${toggleRow('launchAtStartup', 'Start with Windows', settings.launchAtStartup)}
+-      ${toggleRow('requirePin', 'Ask for a code', settings.requirePin)}
+-      ${settings.requirePin ? `<div class="setting-row pin-row"><span class="setting-copy"><span class="setting-label">Code</span>
+-        <span class="setting-hint">Enter it on your iPhone when asked.</span></span>
+-        ${hasPin ? `<output class="pin-code" aria-label="Current pairing code">${escHtml(state.settings.pinCode)}</output>` : ''}
+-        ${button('regenerate-pin', '<span class="sr-only">New code</span>', { quiet: true, small: true, icon: 'refresh', disabled: state.saving || !hasPin, attrs: 'title="New code"' })}</div>` : ''}
++        <p id="name-error" class="field-error" ${state.fieldError ? '' : 'hidden'}>${escHtml(t(state.fieldError))}</p></div>
++      ${toggleRow('audioEnabled', t('Play iPhone sound'), settings.audioEnabled)}
++      ${toggleRow('launchAtStartup', t('Start with Windows'), settings.launchAtStartup)}
++      ${toggleRow('requirePin', t('Ask for a code'), settings.requirePin)}
++      ${settings.requirePin ? `<div class="setting-row pin-row"><span class="setting-copy"><span class="setting-label">${escHtml(t("Code"))}</span>
++        <span class="setting-hint">${escHtml(t("Enter it on your iPhone when asked."))}</span></span>
++        ${hasPin ? `<output class="pin-code" aria-label="${escAttr(t('Current pairing code'))}">${escHtml(state.settings.pinCode)}</output>` : ''}
++        ${button('regenerate-pin', `<span class="sr-only">${escHtml(t("New code"))}</span>`, { quiet: true, small: true, icon: 'refresh', disabled: state.saving || !hasPin, attrs: `title="${escAttr(t("New code"))}"` })}</div>` : ''}
+     </div>
+-    ${disclosure('advanced', 'Advanced', `<div class="settings-list">
+-      ${selectRow('resolution', 'Quality', RESOLUTIONS.map(value => [value, resolutionLabel(value)]), settings.resolution)}
+-      ${selectRow('maxFps', 'Frame rate', FPS, settings.maxFps)}
+-      ${toggleRow('h265', 'Allow HEVC video', settings.h265)}
+-      ${toggleRow('autoStartMirroring', 'Receive when MirrorMe opens', settings.autoStartMirroring)}
+-      ${toggleRow('preferNewestConnection', 'Let another iPhone take over', settings.preferNewestConnection)}
+-      ${selectRow('idleTimeoutSeconds', 'Disconnect when idle', IDLE, settings.idleTimeoutSeconds)}
+-      ${selectRow('theme', 'Theme', THEMES, settings.theme)}
+-      ${folderRow('screenshotsFolder', 'Screenshots', settings.screenshotsFolder, 'Pictures\\MirrorMe')}
+-      ${folderRow('videosFolder', 'Recordings', settings.videosFolder, 'Videos\\MirrorMe')}
+-      ${toggleRow('verboseLogging', 'Detailed logs', settings.verboseLogging, 'For troubleshooting. No screen content is saved.')}
+-      <p data-log-warning role="alert" class="field-error" ${state.logWarning ? '' : 'hidden'}>${escHtml(state.logWarning)}</p>
+-      <div class="setting-row">${button('open-logs-folder', 'Open logs folder', { quiet: true, small: true })}</div>
++    ${disclosure('advanced', t('Advanced'), `<div class="settings-list">
++      ${selectRow('resolution', t('Quality'), RESOLUTIONS.map(value => [value, resolutionLabel(value)]), settings.resolution)}
++      ${selectRow('maxFps', t('Frame rate'), FPS, settings.maxFps)}
++      ${toggleRow('h265', t('Allow HEVC video'), settings.h265)}
++      ${toggleRow('autoStartMirroring', t('Receive when MirrorMe opens'), settings.autoStartMirroring)}
++      ${toggleRow('preferNewestConnection', t('Let another iPhone take over'), settings.preferNewestConnection)}
++      ${selectRow('idleTimeoutSeconds', t('Disconnect when idle'), IDLE, settings.idleTimeoutSeconds)}
++      ${selectRow('theme', t('Theme'), THEMES, settings.theme)}
++      ${folderRow('screenshotsFolder', t('Screenshots'), settings.screenshotsFolder, 'Pictures\\MirrorMe')}
++      ${folderRow('videosFolder', t('Recordings'), settings.videosFolder, 'Videos\\MirrorMe')}
++      ${toggleRow('verboseLogging', t('Detailed logs'), settings.verboseLogging, t('For troubleshooting. No screen content is saved.'))}
++      <p data-log-warning role="alert" class="field-error" ${state.logWarning ? '' : 'hidden'}>${escHtml(t(state.logWarning))}</p>
++      <div class="setting-row">${button('open-logs-folder', t('Open logs folder'), { quiet: true, small: true })}</div>
+     </div>`)}
+-    ${disclosure('about', 'About', renderAbout())}
++    ${disclosure('about', t('About'), renderAbout())}
+   </div>`;
+ }
+ 
+ function renderAbout() {
+   const credits = [
+-    ['AirPlay protocol', 'https://github.com/leapbtw/libuxplay'], ['FFmpeg', 'https://ffmpeg.org'],
++    [t('AirPlay protocol'), 'https://github.com/leapbtw/libuxplay'], ['FFmpeg', 'https://ffmpeg.org'],
+     ['OpenSSL', 'https://openssl.org'], ['libplist', 'https://github.com/libimobiledevice/libplist'],
+     ['Wails', 'https://wails.io'], ['Postrboard', 'https://github.com/burkeholland/postrboard-design'], ['Lucide', 'https://lucide.dev'],
+   ];
+@@ -331,12 +343,12 @@ function renderAbout() {
+     : 'https://github.com/burkeholland/mirror-me';
+   const link = (id, url, label) => `<a href="${url}" id="${id}" data-action="open-link" data-url="${url}">${label}${icon('arrow-up-right')}</a>`;
+   return `<div class="about"><div class="about-head"><div class="about-mark" aria-hidden="true">${brandMark}</div>
+-      <div><strong>MirrorMe</strong><span class="setting-hint">Version ${escHtml(state.version || 'Development')}</span></div></div>
+-    <p>Copyright &copy; 2026 Burke Holland. Provided as is, without warranty of any kind. The combined app is distributed under GNU GPL version 3 or later; redistribution and modification are allowed under that license.</p>
+-    <p>MirrorMe is not affiliated with or endorsed by Apple Inc.</p>
+-    <div class="credit-links">${link('about-license', 'https://www.gnu.org/licenses/gpl-3.0.txt', 'GPLv3 license')}
+-      ${link('about-source', sourceUrl, `Source for ${escHtml(version || 'this version')}`)}</div>
+-    <p class="setting-hint">Built with</p>
++      <div><strong>MirrorMe</strong><span class="setting-hint">${escHtml(t("Version"))} ${escHtml(state.version || t('Development'))}</span></div></div>
++    <p>${escHtml(t("Copyright © 2026 Burke Holland. Provided as is, without warranty of any kind. The combined app is distributed under GNU GPL version 3 or later; redistribution and modification are allowed under that license."))}</p>
++    <p>${escHtml(t("MirrorMe is not affiliated with or endorsed by Apple Inc."))}</p>
++    <div class="credit-links">${link('about-license', 'https://www.gnu.org/licenses/gpl-3.0.txt', t('GPLv3 license'))}
++      ${link('about-source', sourceUrl, `${t("Source for")} ${escHtml(version || t("this version"))}`)}</div>
++    <p class="setting-hint">${escHtml(t("Built with"))}</p>
+     <div class="credit-links">${credits.map(([label, url]) => link(`credit-${label.toLowerCase().replaceAll(' ', '-')}`, url, label)).join('')}</div></div>`;
+ }
+ 
+@@ -344,13 +356,13 @@ export function refreshToasts(app) {
+   const stack = app.querySelector('#toast-stack');
+   if (stack) stack.innerHTML = state.toasts.map(toast => `<div class="toast" data-tone="${toast.tone}">
+     ${icon(toast.tone === 'success' ? 'check' : toast.tone === 'danger' ? 'alert' : 'info')}
+-    <span>${escHtml(toast.message)}</span><button type="button" class="toast-close" data-action="dismiss-toast"
+-      id="toast-close-${toast.id}" data-toast-id="${toast.id}" aria-label="Dismiss notification">${icon('close')}</button></div>`).join('');
++    <span>${escHtml(t(toast.message))}</span><button type="button" class="toast-close" data-action="dismiss-toast"
++      id="toast-close-${toast.id}" data-toast-id="${toast.id}" aria-label="${escAttr(t('Dismiss notification'))}">${icon('close')}</button></div>`).join('');
+ }
+ 
+ export function refreshFieldError(app) {
+   const error = app.querySelector('#name-error');
+-  if (error) { error.textContent = state.fieldError; error.hidden = !state.fieldError; }
++  if (error) { error.textContent = t(state.fieldError); error.hidden = !state.fieldError; }
+   app.querySelector('#field-deviceName')?.setAttribute('aria-invalid', String(Boolean(state.fieldError)));
+   if (!state.error) app.querySelector('[data-app-error]')?.remove();
+ }
+@@ -362,7 +374,7 @@ export function refreshReceiverStatus(app) {
+   if (pill) pill.dataset.receiverTone = statusMeta(state.status.status).tone;
+   const warning = app.querySelector('[data-log-warning]');
+   if (warning) {
+-    warning.textContent = state.logWarning;
++    warning.textContent = t(state.logWarning);
+     warning.hidden = !state.logWarning;
+   }
+ }
+diff --git a/frontend/src/state.js b/frontend/src/state.js
+index c29d771..0b6dace 100644
+--- a/frontend/src/state.js
++++ b/frontend/src/state.js
+@@ -3,7 +3,7 @@ import {
+   StopMirroring, ShowMirroredScreen, GetVersion,
+   GetSettingsFolder, GetLogsFolder, OpenLogsFolder, OpenExternalURL, Quit,
+   ChooseScreenshotsFolder, ChooseVideosFolder,
+-  GetCastStatus, DiscoverCastTargets, StartDesktopCast, SubmitCastPIN, StopDesktopCast, ForgetCastTarget,
++  GetCastStatus, DiscoverCastTargets, DiscoverCastTargetByIP, StartDesktopCast, SubmitCastPIN, StopDesktopCast, ForgetCastTarget,
+ } from '../wailsjs/go/main/App';
+ import { WindowHide } from '../wailsjs/runtime/runtime';
+ import { friendlyErrorMessage, MAX_PC_NAME_BYTES } from './format.js';
+@@ -35,6 +35,7 @@ export const state = {
+   castSelected: '',
+   castDisplay: '',
+   castPin: '',
++  castReceiverIP: '',
+   castError: '',
+   castAction: '',
+ };
+@@ -174,6 +175,7 @@ async function castCommand(action, command, render) {
+ }
+ 
+ export const discoverCastTargets = render => castCommand('discover', DiscoverCastTargets, render);
++export const discoverCastTargetByIP = render => castCommand('discover', () => DiscoverCastTargetByIP(state.castReceiverIP.trim()), render);
+ export const stopDesktopCast = render => castCommand('stop', StopDesktopCast, render);
+ export const startDesktopCast = render => castCommand('start', () => StartDesktopCast(state.castSelected, state.cast.revision, state.castDisplay), render);
+ export const forgetCastTarget = render => castCommand('forget', async () => {
+diff --git a/frontend/src/style.css b/frontend/src/style.css
+index 5ca6e55..61ea0f3 100644
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -98,6 +98,9 @@ form.name-card { display: block; }
+ .target > .icon { color: var(--text-muted); }
+ .target-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+ .target-check { color: var(--accent-text); }
++.cast-ip-form { margin-top: var(--space-3); }
++.cast-ip-controls { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
++.cast-ip-controls .input { min-width: 0; flex: 1; }
+ .cast-tools { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+ .cast-page > .status-pill { align-self: flex-start; margin: 0 0 var(--space-3); }
+ .cast-target-name { font-size: 22px !important; overflow-wrap: anywhere; }
+diff --git a/frontend/tests/cast-ui.test.mjs b/frontend/tests/cast-ui.test.mjs
+index 7c84732..c26b96a 100644
+--- a/frontend/tests/cast-ui.test.mjs
++++ b/frontend/tests/cast-ui.test.mjs
+@@ -184,7 +184,7 @@ test('forgetting pairing calls only the selected target identity', async () => {
+ test('missing helper has an honest unavailable state and no enabled Start', () => {
+   state.cast.available = false;
+   state.cast.targets = [];
+-  assert.match(html(), /Casting isn't available in this build/);
++  assert.match(html(), /Casting isn&#039;t available in this build/);
+   assert.equal(button('cast-start'), undefined);
+   assert.equal(button('cast-discover'), undefined);
+ });
+@@ -232,3 +233,15 @@ test('refreshed results clear a missing selection and retain discovery errors',
+   receiveCastEvent({ ...castSnapshotFixture('error', 3), targets: [], lastError: 'Multicast unavailable' }, noop);
+   assert.match(html(), /Multicast unavailable/);
+ });
++
++test('Russian cast controls include direct-IP discovery and escape receiver names', () => {
++  state.settings.language = 'ru';
++  state.cast.targets[0].name = '<script>bad()</script>';
++  assert.match(html(), /Найти по IP/);
++  assert.match(html(), /IP-адрес приёмника/);
++  assert.match(html(), /Дисплей для трансляции/);
++  assert.match(html(), /&lt;script&gt;/);
++  assert.doesNotMatch(html(), /<script>/);
++  state.settings.language = 'en';
++  assert.match(html(), /Find by IP/);
++});
+diff --git a/frontend/tests/fixtures.mjs b/frontend/tests/fixtures.mjs
+index 0774b30..3142149 100644
+--- a/frontend/tests/fixtures.mjs
++++ b/frontend/tests/fixtures.mjs
+@@ -14,7 +14,7 @@ export const settingsFixture = {
+   autoStartMirroring: true,
+   alwaysOnTop: false,
+   verboseLogging: false,
+-  theme: 'system',
++  language: 'en', theme: 'system',
+   firstRun: false,
+ };
+ 
+diff --git a/frontend/tests/preview.mjs b/frontend/tests/preview.mjs
+index e92eb14..41cd29c 100644
+--- a/frontend/tests/preview.mjs
++++ b/frontend/tests/preview.mjs
+@@ -43,6 +43,11 @@ window.go = { main: { App: {
+     setCast('discovering');
+     setTimeout(() => { if (cast.status === 'discovering') setCast('ready'); }, 300);
+   },
++  DiscoverCastTargetByIP: async address => {
++    calls.push(['cast-discover-ip', address]);
++    setCast('discovering');
++    setTimeout(() => { if (cast.status === 'discovering') setCast('ready'); }, 300);
++  },
+   StartDesktopCast: async id => { calls.push(['cast-start', id]); setCast('pairing'); },
+   SubmitCastPIN: async () => { calls.push(['cast-pin']); setCast('streaming'); },
+   StopDesktopCast: async () => {
+diff --git a/frontend/tests/receiver-ui.test.mjs b/frontend/tests/receiver-ui.test.mjs
+index 33058e0..f207b8b 100644
+--- a/frontend/tests/receiver-ui.test.mjs
++++ b/frontend/tests/receiver-ui.test.mjs
+@@ -104,7 +104,7 @@ test('About in Settings shows copyright and warranty information with version-sp
+   state.version = '0.2.8';
+   const html = renderHTML();
+   const about = html.slice(html.indexOf('data-disclosure="about"'));
+-  assert.match(about, /Copyright &copy; 2026 Burke Holland/);
++  assert.match(about, /Copyright © 2026 Burke Holland/);
+   assert.match(about, /Provided as is, without warranty of any kind/);
+   assert.match(about, /The combined app is distributed under GNU GPL version 3 or later; redistribution and modification are allowed under that license/);
+   assert.match(about, /MirrorMe is not affiliated with or endorsed by Apple Inc\./);
+@@ -711,3 +711,16 @@ test('logging warnings preserve edited Settings and do not change mirroring stat
+   await openLogsFolder(noop);
+   assert.equal(state.error, 'Folder unavailable');
+ });
++
++test('Russian settings save the language and can switch back to English', async () => {
++  state.route = 'settings';
++  await changeSetting('language', 'ru', noop);
++  assert.equal(saves.at(-1).language, 'ru');
++  assert.match(renderHTML(), /Язык/);
++  assert.match(renderHTML(), /Настройки/);
++  assert.match(renderHTML(), /Частота кадров/);
++  assert.doesNotMatch(renderHTML(), /aria-label=t\(/);
++  await changeSetting('language', 'en', noop);
++  assert.equal(saves.at(-1).language, 'en');
++  assert.match(renderHTML(), /Language/);
++});
+diff --git a/frontend/wailsjs/go/main/App.d.ts b/frontend/wailsjs/go/main/App.d.ts
+index 777568e..2e4d9be 100644
+--- a/frontend/wailsjs/go/main/App.d.ts
++++ b/frontend/wailsjs/go/main/App.d.ts
+@@ -6,6 +6,8 @@ export function ChooseScreenshotsFolder():Promise<string>;
+ 
+ export function ChooseVideosFolder():Promise<string>;
+ 
++export function DiscoverCastTargetByIP(arg1:string):Promise<void>;
++
+ export function DiscoverCastTargets():Promise<void>;
+ 
+ export function ForgetCastTarget(arg1:string):Promise<void>;
+diff --git a/frontend/wailsjs/go/main/App.js b/frontend/wailsjs/go/main/App.js
+index c31edb7..1f4eb82 100644
+--- a/frontend/wailsjs/go/main/App.js
++++ b/frontend/wailsjs/go/main/App.js
+@@ -10,6 +10,10 @@ export function ChooseVideosFolder() {
+   return window['go']['main']['App']['ChooseVideosFolder']();
+ }
+ 
++export function DiscoverCastTargetByIP(arg1) {
++  return window['go']['main']['App']['DiscoverCastTargetByIP'](arg1);
++}
++
+ export function DiscoverCastTargets() {
+   return window['go']['main']['App']['DiscoverCastTargets']();
+ }
+diff --git a/frontend/wailsjs/go/models.ts b/frontend/wailsjs/go/models.ts
+index 23949d8..4af41e1 100644
+--- a/frontend/wailsjs/go/models.ts
++++ b/frontend/wailsjs/go/models.ts
+@@ -103,7 +103,8 @@ export namespace main {
+ 	    startMinimized: boolean;
+ 	    autoStartMirroring: boolean;
+ 	    alwaysOnTop: boolean;
+-	    theme: string;
++	    language: string;
++    theme: string;
+ 	    firstRun: boolean;
+ 	    screenshotsFolder: string;
+ 	    videosFolder: string;
+diff --git a/language_test.go b/language_test.go
+new file mode 100644
+index 0000000..0304c98
+--- /dev/null
++++ b/language_test.go
+@@ -0,0 +1,12 @@
++package main
++import("os";"path/filepath";"testing")
++func TestInstallerLanguageAndSavedChoice(t *testing.T){
++ dir:=t.TempDir(); store:=&ConfigStore{path:filepath.Join(dir,"settings.json")}
++ if err:=os.WriteFile(filepath.Join(dir,"install-language"),[]byte("ru"),0600);err!=nil{t.Fatal(err)}
++ cfg,err:=store.Load();if err!=nil||cfg.Language!="ru"{t.Fatalf("first run: %v %q",err,cfg.Language)}
++ cfg.Language="en";if err:=store.Save(cfg);err!=nil{t.Fatal(err)}
++ cfg,err=store.Load();if err!=nil||cfg.Language!="en"{t.Fatalf("saved choice: %v %q",err,cfg.Language)}
++ if err:=os.WriteFile(store.Path(),[]byte(`{"deviceName":"Existing"}`),0600);err!=nil{t.Fatal(err)}
++ cfg,err=store.Load();if err!=nil||cfg.Language!="ru"{t.Fatalf("upgrade: %v %q",err,cfg.Language)}
++}
++
+diff --git a/scripts/build-sender.ps1 b/scripts/build-sender.ps1
+index 37c2f2c..94aa4d7 100644
+--- a/scripts/build-sender.ps1
++++ b/scripts/build-sender.ps1
+@@ -293,7 +293,7 @@ if (Test-Path -LiteralPath $source) {
+ }
+ New-Item -ItemType Directory -Force -Path $source | Out-Null
+ Invoke-Checked "git" @("-C", $vendor, "archive", "--format=tar", "--output=$(Join-Path $source 'WinPlay-source.tar')", $lock.commit)
+-$wrapperFiles = @("Program.cs", "MirrorMe.Sender.csproj", "packages.lock.json", "dependency.json", "winplay.patch", "README.md")
++$wrapperFiles = @("Program.cs", "DirectReceiver.cs", "MirrorMe.Sender.csproj", "packages.lock.json", "dependency.json", "winplay.patch", "README.md")
+ foreach ($file in $wrapperFiles) {
+     Copy-Item -LiteralPath (Join-Path $senderRoot $file) -Destination $source -Force
+ }
+diff --git a/sender.go b/sender.go
+index 438ff83..1e46f51 100644
+--- a/sender.go
++++ b/sender.go
+@@ -8,6 +8,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net"
++	"net/netip"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
+@@ -54,6 +55,7 @@ type castCommand struct {
+ 	Target      *CastTarget `json:"target,omitempty"`
+ 	Pin         string      `json:"pin,omitempty"`
+ 	DisplayID   string      `json:"displayId,omitempty"`
++	Address     string      `json:"address,omitempty"`
+ }
+ 
+ type castEvent struct {
+@@ -69,6 +71,7 @@ type castProcess struct {
+ 	input  io.WriteCloser
+ 	done   chan struct{}
+ 	mode   string
++	address string
+ 	finish bool
+ 	timer  *time.Timer
+ }
+@@ -83,6 +86,7 @@ type DesktopSender struct {
+ 	snapshot   CastSnapshot
+ 	run        *castProcess
+ 	discovered time.Time
++	discoveryAddress string
+ }
+ 
+ func newDesktopSender(onEvent func(CastSnapshot)) *DesktopSender {
+@@ -122,10 +126,20 @@ func (s *DesktopSender) emit() {
+ func (s *DesktopSender) Discover() error {
+ 	s.operations.Lock()
+ 	defer s.operations.Unlock()
+-	return s.discoverLocked()
++	return s.discoverLocked("")
+ }
+ 
+-func (s *DesktopSender) discoverLocked() error {
++func (s *DesktopSender) DiscoverByIP(address string) error {
++	ip, err := netip.ParseAddr(strings.TrimSpace(address))
++	if err != nil || !ip.Is4() || (!ip.IsPrivate() && !ip.IsLinkLocalUnicast()) {
++		return errors.New("Enter a private or link-local IPv4 address for the receiver.")
++	}
++	s.operations.Lock()
++	defer s.operations.Unlock()
++	return s.discoverLocked(ip.String())
++}
++
++func (s *DesktopSender) discoverLocked(address string) error {
+ 	if err := s.checkIdle(); err != nil {
+ 		return err
+ 	}
+@@ -133,8 +147,9 @@ func (s *DesktopSender) discoverLocked() error {
+ 	s.snapshot.Targets = []CastTarget{}
+ 	s.snapshot.Displays = []CastDisplay{}
+ 	s.discovered = time.Time{}
++	s.discoveryAddress = address
+ 	s.mu.Unlock()
+-	return s.launch(castCommand{CommandName: "discover"}, "discovering")
++	return s.launch(castCommand{CommandName: "discover", Address: address}, "discovering")
+ }
+ 
+ func (s *DesktopSender) checkIdle() error {
+@@ -198,7 +213,7 @@ func (s *DesktopSender) launch(command castCommand, status string) error {
+ 	if err != nil {
+ 		return s.fail(nil, fmt.Errorf("open desktop sender pipe: %w", err))
+ 	}
+-	run := &castProcess{cmd: cmd, input: input, done: make(chan struct{}), mode: command.CommandName}
++	run := &castProcess{cmd: cmd, input: input, done: make(chan struct{}), mode: command.CommandName, address: command.Address}
+ 	output := &receiverOutput{onLine: func(line string) { s.accept(run, line) }}
+ 	cmd.Stdout = output
+ 	// Runtime diagnostics must not leak keys or screen data into logs. A worker
+@@ -317,7 +332,7 @@ func (s *DesktopSender) accept(run *castProcess, line string) {
+ 			}
+ 			seen := make(map[string]bool)
+ 			for _, target := range event.Targets {
+-				if !validCastTarget(target) || seen[target.ID] {
++				if !validCastTarget(target) || seen[target.ID] || (run.address != "" && target.Address != run.address) {
+ 					err = errors.New("the desktop sender returned an invalid AirPlay target")
+ 					break
+ 				}
+@@ -370,7 +385,7 @@ func validCastTarget(target CastTarget) bool {
+ 	return target.ID != "" && len(target.ID) <= 256 && target.Name != "" && len(target.Name) <= 1024 &&
+ 		len(target.Model) <= 512 && len(target.Reason) <= 512 &&
+ 		target.Port > 0 && target.Port <= 65535 && ip != nil && ip.To4() != nil &&
+-		ip.IsGlobalUnicast() && !ip.IsLoopback()
++		(ip.IsGlobalUnicast() || ip.IsLinkLocalUnicast()) && !ip.IsLoopback()
+ }
+ 
+ func (s *DesktopSender) monitor(run *castProcess, output *receiverOutput, release func()) {
+@@ -430,12 +445,13 @@ func (s *DesktopSender) Disconnect() error {
+ 	defer s.operations.Unlock()
+ 	s.mu.Lock()
+ 	refresh := s.snapshot.Target != nil
++	address := s.discoveryAddress
+ 	s.mu.Unlock()
+ 	if err := s.stopLocked(); err != nil {
+ 		return err
+ 	}
+ 	if refresh {
+-		return s.discoverLocked()
++		return s.discoverLocked(address)
+ 	}
+ 	return nil
+ }
+diff --git a/sender/DirectReceiver.cs b/sender/DirectReceiver.cs
+new file mode 100644
+index 0000000..29975f9
+--- /dev/null
++++ b/sender/DirectReceiver.cs
+@@ -0,0 +1,108 @@
++using System.Net;
++using System.Net.NetworkInformation;
++using System.Net.Sockets;
++using WinPlay.Core.Discovery;
++using WinPlay.Core.Plist;
++using WinPlay.Core.Rtsp;
++namespace MirrorMe.Sender;
++internal static class DirectReceiver
++{
++    public static IPAddress ParseAddress(string value, IEnumerable<UnicastIPAddressInformation> interfaces)
++    {
++        const string invalid = "Enter a private or link-local IPv4 address for the receiver.";
++        if (!IPAddress.TryParse(value, out var address) || address.AddressFamily != AddressFamily.InterNetwork
++            || !string.Equals(value, address.ToString(), StringComparison.Ordinal))
++            throw new InvalidDataException(invalid);
++
++        byte[] bytes = address.GetAddressBytes();
++        if (!(bytes[0] == 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31
++            || bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 169 && bytes[1] == 254))
++            throw new InvalidDataException(invalid);
++
++        uint target = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes);
++        foreach (var nic in interfaces)
++        {
++            if (nic.Address.AddressFamily != AddressFamily.InterNetwork) continue;
++            uint host = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(nic.Address.GetAddressBytes());
++            if (host == target)
++                throw new InvalidDataException("Enter the receiver's IP address, not this PC's address.");
++            if (nic.PrefixLength is <= 0 or >= 31) continue;
++            uint mask = uint.MaxValue << (32 - nic.PrefixLength);
++            if ((target & mask) == (host & mask) && ((target & ~mask) == 0 || (target & ~mask) == ~mask))
++                throw new InvalidDataException(invalid);
++        }
++        return address;
++    }
++
++
++    public static Task<Target> DiscoverAsync(IPAddress address, CancellationToken ct) => ReadInfoAsync(address, 7000, ct);
++
++    private static async Task<Target> ReadInfoAsync(IPAddress address, int port, CancellationToken ct)
++    {
++        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
++        timeout.CancelAfter(TimeSpan.FromSeconds(5));
++        using var connection = new RtspConnection();
++        await connection.ConnectAsync(address, port, timeout.Token);
++        var request = new RtspRequest { Method = "GET", Uri = "/info", Protocol = "HTTP/1.1" };
++        request.Headers["Host"] = address + ":" + port;
++        request.Headers["Connection"] = "close";
++        var response = await connection.RequestAsync(request, timeout.Token);
++        if (response.StatusCode != 200)
++            throw new InvalidDataException("The receiver did not allow AirPlay discovery. Check AirPlay access settings.");
++        return ParseInfo(BinaryPlist.ReadDictionary(response.Body), address);
++    }
++
++    internal static Target ParseInfo(Dictionary<string, object?> info, IPAddress address)
++    {
++        string id = info.GetValueOrDefault("deviceID") as string ?? "";
++        string name = info.GetValueOrDefault("name") as string ?? "";
++        string model = info.GetValueOrDefault("model") as string ?? "AirPlay";
++        ulong features = info.GetValueOrDefault("features") is ulong u ? u
++            : info.GetValueOrDefault("features") is long l && l >= 0 ? (ulong)l : 0;
++        bool canMirror = (features & (ulong)AirPlayFeatures.SupportsAirPlayScreen) != 0
++            && !model.StartsWith("AudioAccessory", StringComparison.Ordinal);
++        if (id.Length is 0 or > 128 || name.Length is 0 or > 256 || model.Length > 128 || !canMirror)
++            throw new InvalidDataException("No screen-mirroring receiver answered at this IP. Check the address and make sure AirPlay Receiver is on.");
++        return new Target(AirPlayDevice.NormalizeDeviceId(id), name, model, address.ToString(), 7000, true,
++            (features & (ulong)AirPlayFeatures.SupportsTransientPairing) != 0, "");
++    }
++
++    internal static async Task SelfCheckAsync()
++    {
++        foreach (var invalid in new[] { "127.0.0.1", "0.0.0.0", "8.8.8.8", "224.0.0.251", "::1", "192.168.1.1:7000", "192.168.001.001" })
++        {
++            try { ParseAddress(invalid, []); throw new Exception("Accepted invalid receiver address."); }
++            catch (InvalidDataException) { }
++        }
++        if (!ParseAddress("192.168.1.2", []).Equals(IPAddress.Parse("192.168.1.2")))
++            throw new Exception("Rejected private receiver address.");
++        var fixture = new Dictionary<string, object?> { ["deviceID"] = "AA:BB:CC:DD:EE:FF", ["name"] = "Fixture receiver", ["model"] = "MacBookAir10,1", ["features"] = (ulong)AirPlayFeatures.SupportsAirPlayScreen };
++        var listener = new TcpListener(IPAddress.Loopback, 0);
++        listener.Start();
++        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        try
++        {
++            var server = Task.Run(async () => {
++                using var client = await listener.AcceptTcpClientAsync(limit.Token);
++                var stream = client.GetStream();
++                var request = new byte[4096];
++                int count = await stream.ReadAsync(request, limit.Token);
++                if (!System.Text.Encoding.ASCII.GetString(request, 0, count).StartsWith("GET /info HTTP/1.1"))
++                    throw new Exception("Unexpected discovery request.");
++                byte[] body = BinaryPlist.Write(fixture);
++                byte[] header = System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n\r\n");
++                await stream.WriteAsync(header, limit.Token);
++                await stream.WriteAsync(body, limit.Token);
++            });
++            var target = await ReadInfoAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, limit.Token);
++            await server;
++            if (target.Id != "AABBCCDDEEFF" || !target.CanMirror || target.Address != "127.0.0.1")
++                throw new Exception("Invalid direct discovery identity or address.");
++        }
++        finally { listener.Stop(); }
++        fixture["features"] = (ulong)0;
++        try { ParseInfo(fixture, IPAddress.Loopback); throw new Exception("Accepted an audio-only receiver."); }
++        catch (InvalidDataException) { }
++    }
++}
++
+diff --git a/sender/Program.cs b/sender/Program.cs
+index f5c0dd6..511ca49 100644
+--- a/sender/Program.cs
++++ b/sender/Program.cs
+@@ -17,7 +17,7 @@ namespace MirrorMe.Sender;
+ 
+ internal sealed record Target(string Id, string Name, string Model, string Address, int Port, bool CanMirror,
+     bool SupportsTransientPairing, string Reason);
+-internal sealed record Command(int Protocol, string CommandName, Target? Target, string? Pin, string? DisplayId);
++internal sealed record Command(int Protocol, string CommandName, Target? Target, string? Pin, string? DisplayId, string? Address);
+ internal sealed class AirPlayAccessException(string message) : Exception(message);
+ 
+ internal static class Program
+@@ -44,6 +44,12 @@ internal static class Program
+         string phase = "start desktop casting";
+         try
+         {
++            if (args is ["--self-check-direct"])
++            {
++                await DirectReceiver.SelfCheckAsync();
++                Emit("ok");
++                return 0;
++            }
+             if (args is ["--list-displays"])
+             {
+                 EmitDisplays();
+@@ -72,7 +78,8 @@ internal static class Program
+             if (first.CommandName == "discover" && cliDisplayId is null)
+             {
+                 phase = "discover AirPlay targets";
+-                operation = DiscoverAsync(lifetime.Token);
++                if (first.Address is not null) phase = "find the AirPlay receiver by IP";
++                operation = DiscoverAsync(first.Address, lifetime.Token);
+             }
+             else if (first.CommandName == "start" && first.Target is { } target)
+             {
+@@ -165,8 +172,17 @@ internal static class Program
+         }
+     }
+ 
+-    private static async Task DiscoverAsync(CancellationToken ct)
++    private static async Task DiscoverAsync(string? address, CancellationToken ct)
+     {
++        var interfaces = NetworkInterface.GetAllNetworkInterfaces()
++            .SelectMany(n => n.GetIPProperties().UnicastAddresses).ToArray();
++        IPAddress? directAddress = address is null ? null : DirectReceiver.ParseAddress(address, interfaces);
++        if (directAddress is not null)
++        {
++            var target = await DirectReceiver.DiscoverAsync(directAddress, ct);
++            Console.WriteLine(JsonSerializer.Serialize(new { protocol = 1, status = "ready", targets = new[] { target }, displays = CaptureDisplay.List() }, Json));
++            return;
++        }
+         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+         using var transport = new MdnsClient();
+         transport.ReceiveError += ex => failed.TrySetException(ex);
+@@ -176,8 +192,7 @@ internal static class Program
+         await await Task.WhenAny(scan, failed.Task);
+         ct.ThrowIfCancellationRequested();
+ 
+-        var local = NetworkInterface.GetAllNetworkInterfaces()
+-            .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).ToHashSet();
++        var local = interfaces.Select(a => a.Address).ToHashSet();
+         var targets = browser.Snapshot()
+             .Where(d => !d.Addresses.Any(local.Contains))
+             .Select(d => (device: d, address: d.Addresses.FirstOrDefault(IsUsableAddress)))
+@@ -194,6 +209,8 @@ internal static class Program
+                     d.device.Features.HasFlag(AirPlayFeatures.SupportsTransientPairing),
+                     compatible ? "" : "Audio-only or no screen-mirroring service advertised.");
+             }).ToArray();
++        if (directAddress is not null && !targets.Any(d => d.CanMirror))
++            throw new AirPlayAccessException("No screen-mirroring receiver answered at this IP. Check the address and make sure AirPlay Receiver is on.");
+         var displays = CaptureDisplay.List();
+         Console.WriteLine(JsonSerializer.Serialize(new { protocol = 1, status = "ready", targets, displays }, Json));
+     }
+diff --git a/sender/tests/worker.test.mjs b/sender/tests/worker.test.mjs
+index 95ba886..1179bb4 100644
+--- a/sender/tests/worker.test.mjs
++++ b/sender/tests/worker.test.mjs
+@@ -83,3 +83,14 @@ test('Stop interrupts discovery without starting capture', async t => {
+   assert.equal(result.code, 0, JSON.stringify(result));
+   assert.deepEqual(result.events.map(event => event.status), ['stopped']);
+ });
++
++test('direct discovery validates addresses, reads bounded AirPlay info and rejects audio-only receivers', () => {
++  const output = execFileSync(command, [...args, '--self-check-direct'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
++  assert.equal(JSON.parse(output).status, 'ok');
++});
++
++test('direct discovery rejects nonlocal addresses before networking', async t => {
++  const result = await worker(t, '{"protocol":1,"commandName":"discover","address":"8.8.8.8"}');
++  assert.equal(result.code, 1);
++  assert.match(result.events[0].error, /private or link-local IPv4/);
++});
+diff --git a/tray_windows.go b/tray_windows.go
+index 846d8ec..8fa23f4 100644
+--- a/tray_windows.go
++++ b/tray_windows.go
+@@ -42,6 +42,7 @@ type SystemTray struct {
+ // TrayMenuState is the small, engine-agnostic snapshot the tray needs to
+ // render its context menu and tooltip.
+ type TrayMenuState struct {
++	Language string
+ 	Header                    string
+ 	Tooltip                   string
+ 	MirroringLabel            string
+@@ -517,7 +518,12 @@ func trayMenuItems(state TrayMenuState) []trayMenuItem {
+ 	} else {
+ 		items = append(items, trayMenuItem{cmdCast, "Cast this PC to a TV…"})
+ 	}
+-	return append(items, trayMenuItem{cmdSettings, "Settings…"}, trayMenuItem{cmdQuit, "Quit MirrorMe"})
++	items = append(items, trayMenuItem{cmdSettings, "Settings…"}, trayMenuItem{cmdQuit, "Quit MirrorMe"})
++	if state.Language == "ru" {
++		labels := map[string]string{"Open MirrorMe":"Открыть MirrorMe", "Show screen":"Показать экран", "Stop casting":"Остановить трансляцию", "Cast this PC to a TV…":"Трансляция с ПК…", "Settings…":"Настройки…", "Quit MirrorMe":"Выход из MirrorMe", "Start receiving":"Включить приём", "Stop receiving":"Остановить приём", "Stop mirroring":"Остановить повтор экрана"}
++		for i := range items { if text, ok := labels[items[i].label]; ok { items[i].label = text } }
++	}
++	return items
+ }
+ 
+ // trayMenuText keeps a device name containing "&" from becoming a menu accelerator.
