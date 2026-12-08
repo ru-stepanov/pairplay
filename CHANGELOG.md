@@ -40,3 +40,9 @@ See [release checks and exact assets](docs/RELEASE.md) and [recorded status](doc
 - Try the next ranked hardware H.264 encoder when activation of an earlier candidate fails, rather than immediately using software. Release attempted/unvisited activation references and constructor resources on failure.
 - Preserve software fallback when no hardware encoder activates. Media-type setup and runtime failures retain their existing handling; this is not a general GPU-driver repair.
 - The real local probe skipped the failing NVIDIA MFT and encoded 90/90 synthetic 1080p frames at 30 fps using Intel Quick Sync. Mac playback smoothness for this version still needs a field test. Reverse Mac-to-Windows discovery remains unresolved.
+
+## v0.1.0-alpha.7 — 2026-12-08
+
+- Reuse a bounded pool of NV12 hardware-encoder input buffers. Preserve logical frame length, clear returned buffers, and return dropped/consumed/queued-on-stop buffers once.
+- Local 20-second capture A/B retained 602 encoded frames: generation-2 collections fell from 200 to 0; CPU time from 3.375 to 2.312 seconds; output gaps above 50 ms from 19 to 5. The 95th-percentile gap remained around 47 ms. This is local evidence, not proof of smooth playback on Mac.
+- Reverse discovery remains unresolved; explicit Wi-Fi-only DNS-SD registration did not resolve on the Mac despite complete local Windows resolution. No network/security setting was changed.
