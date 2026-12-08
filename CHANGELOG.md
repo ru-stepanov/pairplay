@@ -34,3 +34,9 @@ See [release checks and exact assets](docs/RELEASE.md) and [recorded status](doc
 - Provide English/Russian application controls with a saved language choice and the installer language as the first-launch default.
 - Keep normal-user installation, source/license verification and existing display-selection safeguards.
 - Physical-device rendering remains an acceptance check; a successful discovery response alone does not prove video playback.
+
+## v0.1.0-alpha.6 — 2026-12-08
+
+- Try the next ranked hardware H.264 encoder when activation of an earlier candidate fails, rather than immediately using software. Release attempted/unvisited activation references and constructor resources on failure.
+- Preserve software fallback when no hardware encoder activates. Media-type setup and runtime failures retain their existing handling; this is not a general GPU-driver repair.
+- The real local probe skipped the failing NVIDIA MFT and encoded 90/90 synthetic 1080p frames at 30 fps using Intel Quick Sync. Mac playback smoothness for this version still needs a field test. Reverse Mac-to-Windows discovery remains unresolved.
