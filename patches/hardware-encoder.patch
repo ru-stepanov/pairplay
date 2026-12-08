@@ -1,0 +1,315 @@
+diff --git a/sender/winplay.patch b/sender/winplay.patch
+index 1e137d6..becdb9f 100644
+--- a/sender/winplay.patch
++++ b/sender/winplay.patch
+@@ -452,32 +452,194 @@ index 0000000..0aff02f
+ +    }
+ +}
+ diff --git a/src/WinPlay.Capture/HardwareH264Encoder.cs b/src/WinPlay.Capture/HardwareH264Encoder.cs
+-index 00f0167..b6a7055 100644
++index 00f0167..2a51c98 100644
+ --- a/src/WinPlay.Capture/HardwareH264Encoder.cs
+ +++ b/src/WinPlay.Capture/HardwareH264Encoder.cs
+-@@ -53,6 +53,12 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++@@ -53,86 +53,130 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+  
+      public string Name { get; }
+      public event Action<byte[]>? Encoded;
+ +    /// <summary>Raised for encoder renegotiations and recoverable errors.</summary>
+ +    public event Action<string>? Diagnostic;
+-+
++ 
++-    public HardwareH264Encoder(int width, int height, int fps, int bitrate)
+ +    private readonly EncoderOutput _output;
+ +    private volatile Exception? _fault;
+ +    private int _inputErrors;
+- 
+-     public HardwareH264Encoder(int width, int height, int fps, int bitrate)
+++
+++    public HardwareH264Encoder(int width, int height, int fps, int bitrate, Action<string>? diagnostic = null)
+      {
+-@@ -61,6 +67,8 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++         _width = width;
++         _height = height;
+          MediaFactory.MFStartup(false).CheckError();
+  
+-         (_transform, Name) = ActivateHardwareEncoder();
+-+        _output = new EncoderOutput(() => _transform.GetOutputAvailableType(0, 0),
+-+            type => _transform.SetOutputType(0, type, 0));
++-        (_transform, Name) = ActivateHardwareEncoder();
++-
++-        // Unlock the async MFT (required before configuring a hardware encoder). MFT
++-        // attributes come from the transform's Attributes, not a QueryInterface.
++-        using (var attrs = _transform.Attributes)
+++        try
++         {
++-            attrs.Set(MF_TRANSFORM_ASYNC_UNLOCK, 1u);
++-            attrs.Set(MF_LOW_LATENCY, 1u);
++-        }
+++            (_transform, Name) = ActivateHardwareEncoder(diagnostic);
+++            _output = new EncoderOutput(() => _transform.GetOutputAvailableType(0, 0),
+++                type => _transform.SetOutputType(0, type, 0));
++ 
++-        using (var outType = MediaFactory.MFCreateMediaType())
++-        {
++-            outType.Set(MF_MT_MAJOR_TYPE, MFMediaType_Video);
++-            outType.Set(MF_MT_SUBTYPE, MFVideoFormat_H264);
++-            outType.Set(MF_MT_AVG_BITRATE, (uint)bitrate);
++-            outType.Set(MF_MT_INTERLACE_MODE, InterlaceProgressive);
++-            outType.Set(MF_MT_MPEG2_PROFILE, ProfileMain);
++-            outType.Set(MF_MT_FRAME_SIZE, Pack(width, height));
++-            outType.Set(MF_MT_FRAME_RATE, Pack(fps, 1));
++-            outType.Set(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
++-            outType.Set(MF_MT_MAX_KEYFRAME_SPACING, (uint)(fps * 2)); // GOP ~2 s so SPS/PPS recur
++-            _transform.SetOutputType(0, outType, 0);
++-        }
+++            // Unlock the async MFT (required before configuring a hardware encoder). MFT
+++            // attributes come from the transform's Attributes, not a QueryInterface.
+++            using (var attrs = _transform.Attributes)
+++            {
+++                attrs.Set(MF_TRANSFORM_ASYNC_UNLOCK, 1u);
+++                attrs.Set(MF_LOW_LATENCY, 1u);
+++            }
++ 
++-        using (var inType = MediaFactory.MFCreateMediaType())
++-        {
++-            inType.Set(MF_MT_MAJOR_TYPE, MFMediaType_Video);
++-            inType.Set(MF_MT_SUBTYPE, MFVideoFormat_NV12);
++-            inType.Set(MF_MT_INTERLACE_MODE, InterlaceProgressive);
++-            inType.Set(MF_MT_FRAME_SIZE, Pack(width, height));
++-            inType.Set(MF_MT_FRAME_RATE, Pack(fps, 1));
++-            inType.Set(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
++-            _transform.SetInputType(0, inType, 0);
++-        }
+++            using (var outType = MediaFactory.MFCreateMediaType())
+++            {
+++                outType.Set(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+++                outType.Set(MF_MT_SUBTYPE, MFVideoFormat_H264);
+++                outType.Set(MF_MT_AVG_BITRATE, (uint)bitrate);
+++                outType.Set(MF_MT_INTERLACE_MODE, InterlaceProgressive);
+++                outType.Set(MF_MT_MPEG2_PROFILE, ProfileMain);
+++                outType.Set(MF_MT_FRAME_SIZE, Pack(width, height));
+++                outType.Set(MF_MT_FRAME_RATE, Pack(fps, 1));
+++                outType.Set(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
+++                outType.Set(MF_MT_MAX_KEYFRAME_SPACING, (uint)(fps * 2)); // GOP ~2 s so SPS/PPS recur
+++                _transform.SetOutputType(0, outType, 0);
+++            }
+++
+++            using (var inType = MediaFactory.MFCreateMediaType())
+++            {
+++                inType.Set(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+++                inType.Set(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+++                inType.Set(MF_MT_INTERLACE_MODE, InterlaceProgressive);
+++                inType.Set(MF_MT_FRAME_SIZE, Pack(width, height));
+++                inType.Set(MF_MT_FRAME_RATE, Pack(fps, 1));
+++                inType.Set(MF_MT_PIXEL_ASPECT_RATIO, Pack(1, 1));
+++                _transform.SetInputType(0, inType, 0);
+++            }
++ 
++-        _events = _transform.QueryInterface<IMFMediaEventGenerator>();
++-        _transform.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
++-        _transform.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
+++            _events = _transform.QueryInterface<IMFMediaEventGenerator>();
+++            _transform.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
+++            _transform.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
++ 
++-        _eventThread = new Thread(EventLoop) { IsBackground = true, Name = "WinPlay-HwEncoder" };
++-        _eventThread.Start();
+++            _eventThread = new Thread(EventLoop) { IsBackground = true, Name = "WinPlay-HwEncoder" };
+++            _eventThread.Start();
+++        }
+++        catch
+++        {
+++            _events?.Dispose();
+++            _transform?.Dispose();
+++            _pending.Dispose();
+++            try { MediaFactory.MFShutdown(); } catch (SharpGenException) { }
+++            throw;
+++        }
++     }
++ 
++-    private static (IMFTransform Transform, string Name) ActivateHardwareEncoder()
+++    private static (IMFTransform Transform, string Name) ActivateHardwareEncoder(Action<string>? diagnostic)
++     {
++         RegisterTypeInfo? register = new() { GuidMajorType = MFMediaType_Video, GuidSubtype = MFVideoFormat_H264 };
++         MediaFactory.MFTEnumEx(TransformCategoryGuids.VideoEncoder,
++             MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER,
++             null, register, out IntPtr activatesPtr, out uint count);
++ 
++-        if (count == 0 || activatesPtr == IntPtr.Zero)
++-            throw new InvalidOperationException("no hardware H.264 encoder available");
++-
+++        int next = 0;
++         try
++         {
++-            // Take the first (best) hardware encoder. Each array element is an AddRef'd
++-            // IMFActivate we must release; wrapping in a ComObject transfers that one
++-            // reference (disposing it releases exactly once — do NOT also Marshal.Release).
++-            IntPtr first = Marshal.ReadIntPtr(activatesPtr, 0);
++-            using var activate = new IMFActivate(first);
++-            string name = TryGetName(activate);
++-            var transform = activate.ActivateObject<IMFTransform>();
++-            for (int i = 1; i < count; i++)
++-            {
++-                IntPtr p = Marshal.ReadIntPtr(activatesPtr, i * IntPtr.Size);
++-                if (p != IntPtr.Zero) Marshal.Release(p);
++-            }
+++            var (transform, name) = ActivateFirstAvailable(Candidates(), diagnostic);
++             return (transform, $"H.264 hardware ({name})");
++         }
++         finally
++         {
+++            // Attempted references are disposed by the iterator. Release the rest here.
+++            for (; activatesPtr != IntPtr.Zero && next < count; next++)
+++            {
+++                IntPtr pointer = Marshal.ReadIntPtr(activatesPtr, next * IntPtr.Size);
+++                if (pointer != IntPtr.Zero) Marshal.Release(pointer);
+++            }
++             Marshal.FreeCoTaskMem(activatesPtr);
++         }
+++
+++        IEnumerable<(string Name, Func<IMFTransform> Activate)> Candidates()
+++        {
+++            while (activatesPtr != IntPtr.Zero && next < count)
+++            {
+++                IntPtr pointer = Marshal.ReadIntPtr(activatesPtr, next * IntPtr.Size);
+++                next++;
+++                if (pointer == IntPtr.Zero) continue;
+++                using var activate = new IMFActivate(pointer);
+++                yield return (TryGetName(activate), activate.ActivateObject<IMFTransform>);
+++            }
+++        }
+++    }
+++
+++    internal static (T Transform, string Name) ActivateFirstAvailable<T>(
+++        IEnumerable<(string Name, Func<T> Activate)> candidates, Action<string>? diagnostic)
+++    {
+++        var failures = new List<Exception>();
+++        foreach (var (name, activate) in candidates)
+++        {
+++            try { return (activate(), name); }
+++            catch (SharpGenException ex)
+++            {
+++                string message = $"{name} activation failed: 0x{ex.ResultCode.Code:X8}";
+++                failures.Add(new InvalidOperationException(message, ex));
+++                diagnostic?.Invoke(message);
+++            }
+++        }
+++
+++        if (failures.Count == 0)
+++            throw new InvalidOperationException("no hardware H.264 encoder available");
+++        throw new AggregateException("No hardware H.264 encoder could activate.", failures);
++     }
+  
+-         // Unlock the async MFT (required before configuring a hardware encoder). MFT
+-         // attributes come from the transform's Attributes, not a QueryInterface.
+-@@ -146,6 +154,10 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++     private static string TryGetName(IMFActivate activate)
++@@ -146,6 +190,10 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+      /// <summary>Queues one NV12 system-memory frame for encoding (drops if the encoder is saturated).</summary>
+      public void Encode(byte[] nv12)
+      {
+@@ -488,7 +650,7 @@ index 00f0167..b6a7055 100644
+          if (_stopped) return;
+          // Non-blocking: if the encoder is behind, drop this frame to stay live (better than a stall).
+          _pending.TryAdd(nv12.Clone() as byte[] ?? nv12, 0);
+-@@ -159,7 +171,11 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++@@ -159,7 +207,11 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+              {
+                  IMFMediaEvent evt;
+                  try { evt = _events.GetEvent(0); }
+@@ -501,7 +663,7 @@ index 00f0167..b6a7055 100644
+  
+                  using (evt)
+                  {
+-@@ -176,7 +192,10 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++@@ -176,7 +228,10 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+                  }
+              }
+          }
+@@ -513,7 +675,7 @@ index 00f0167..b6a7055 100644
+      }
+  
+      private void FeedInput(byte[] nv12)
+-@@ -194,7 +213,11 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++@@ -194,7 +249,11 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+          sample.SampleDuration = duration;
+          _frameIndex++;
+          try { _transform.ProcessInput(0, sample, 0); }
+@@ -526,7 +688,7 @@ index 00f0167..b6a7055 100644
+      }
+  
+      private void DrainOutput()
+-@@ -208,16 +231,45 @@ internal sealed class HardwareH264Encoder : IH264Encoder
++@@ -208,16 +267,45 @@ internal sealed class HardwareH264Encoder : IH264Encoder
+  
+          var dataBuffer = new OutputDataBuffer { StreamID = 0, Sample = outSample! };
+          Result result = _transform.ProcessOutput(ProcessOutputFlags.None, 1, ref dataBuffer, out ProcessOutputStatus _);
+@@ -583,7 +745,7 @@ index 00f0167..b6a7055 100644
+  
+      public void Dispose()
+ diff --git a/src/WinPlay.Capture/ScreenMirrorSource.cs b/src/WinPlay.Capture/ScreenMirrorSource.cs
+-index a264439..2744d01 100644
++index a264439..c172f58 100644
+ --- a/src/WinPlay.Capture/ScreenMirrorSource.cs
+ +++ b/src/WinPlay.Capture/ScreenMirrorSource.cs
+ @@ -5,7 +5,7 @@ using WinPlay.Core.Mirror;
+@@ -644,7 +806,7 @@ index a264439..2744d01 100644
+          try
+          {
+ -            return new HardwareH264Encoder(width, height, fps, bitrate);
+-+            var encoder = new HardwareH264Encoder(width, height, fps, bitrate);
+++            var encoder = new HardwareH264Encoder(width, height, fps, bitrate, message => Diagnostic?.Invoke(message));
+ +            encoder.Diagnostic += d => Diagnostic?.Invoke(d);
+ +            return encoder;
+          }
+@@ -938,10 +1100,10 @@ index ef2ba7e..d0d8695 100644
+          if (request.Body is { Length: > 0 })
+ diff --git a/tests/WinPlay.Capture.Tests/CaptureTests.cs b/tests/WinPlay.Capture.Tests/CaptureTests.cs
+ new file mode 100644
+-index 0000000..b5feda1
++index 0000000..3430610
+ --- /dev/null
+ +++ b/tests/WinPlay.Capture.Tests/CaptureTests.cs
+-@@ -0,0 +1,62 @@
++@@ -0,0 +1,92 @@
+ +// SPDX-License-Identifier: GPL-3.0-or-later
+ +using System.Runtime.InteropServices;
+ +using SharpGen.Runtime;
+@@ -969,6 +1131,36 @@ index 0000000..b5feda1
+ +        Assert.Equal($"The desktop changed size (2496x1664 to {changedWidth}x{changedHeight}). Start sharing again.", error.Message);
+ +    }
+ +
+++    [Fact]
+++    public void EncoderActivationSkipsFailedCandidateAndClosesEnumeration()
+++    {
+++        var diagnostics = new List<string>();
+++        var attempts = new List<string>();
+++        var encoder = new object();
+++        var result = HardwareH264Encoder.ActivateFirstAvailable(Candidates(), diagnostics.Add);
+++
+++        Assert.Same(encoder, result.Transform);
+++        Assert.Equal("working", result.Name);
+++        Assert.Equal("broken activation failed: 0x8000FFFF", Assert.Single(diagnostics));
+++        Assert.Equal(new[] { "broken", "working", "closed" }, attempts);
+++
+++        IEnumerable<(string, Func<object>)> Candidates()
+++        {
+++            try
+++            {
+++                yield return ("broken", () =>
+++                {
+++                    attempts.Add("broken");
+++                    new Result(unchecked((int)0x8000FFFF)).CheckError();
+++                    throw new InvalidOperationException("Expected activation to fail.");
+++                });
+++                yield return ("working", () => { attempts.Add("working"); return encoder; });
+++                throw new InvalidOperationException("A later candidate was inspected.");
+++            }
+++            finally { attempts.Add("closed"); }
+++        }
+++    }
+++
+ +    [Theory]
+ +    [InlineData(true)]
+ +    [InlineData(false)]
